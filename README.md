@@ -288,6 +288,36 @@ Notice
 
 ---
 
+## 🛠️ 로컬 실행 방법
+
+### 사전 요구 사항
+
+- **Java 21**
+- **Redis** (기본 주소 `redis://localhost:6379`, `REDIS_URL` 환경 변수로 재정의 가능)
+- **MySQL** (선택: 루트 `compose.yaml` 기준 `localhost:3307` / DB `yagoomap`)
+
+### 실행 및 테스트
+
+프로젝트 루트의 `.env` 파일은 `optional:file:.env[.properties]` 설정으로 자동 로드되며, 기본 프로필은 `local`, 서버 포트는 `8081`입니다.
+
+```bash
+# MySQL 컨테이너 실행 (compose.yaml 사용 시)
+docker compose up -d
+
+# 애플리케이션 실행
+./gradlew bootRun
+
+# 테스트 실행
+./gradlew test
+```
+
+### 실행 후 확인
+
+- **Swagger UI:** `http://localhost:8081/swagger-ui.html`
+- **Actuator:** `http://localhost:8081/actuator/health`, `/actuator/info`, `/actuator/prometheus`
+
+---
+
 <div align="center">
   <h3>⚾ <strong>오늘 야구, 어디서 볼까?</strong> ⚾</h3>
   <p>야구맵은 팬들이 더 쉽고 즐겁게 함께 경기를 볼 수 있도록 돕습니다.</p>
