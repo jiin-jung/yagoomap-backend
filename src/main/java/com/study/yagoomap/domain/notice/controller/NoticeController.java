@@ -2,6 +2,7 @@ package com.study.yagoomap.domain.notice.controller;
 
 import com.study.yagoomap.domain.notice.dto.NoticeDto;
 import com.study.yagoomap.domain.notice.service.NoticeService;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -31,7 +32,7 @@ public class NoticeController {
      * body: { content, active }
      */
     @PutMapping("/api/admin/notice")
-    public NoticeDto update(@RequestBody NoticeDto dto) {
+    public NoticeDto update(@Valid @RequestBody NoticeDto dto) {
         return noticeService.update(dto);
     }
 }
