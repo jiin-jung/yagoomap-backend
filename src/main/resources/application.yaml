@@ -14,6 +14,10 @@ spring:
       url: ${REDIS_URL:redis://localhost:6379}  # 로컬: redis://, Upstash: rediss://
   flyway:
     enabled: false
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 16MB
   jpa:
     hibernate:
       ddl-auto: update
@@ -24,6 +28,8 @@ spring:
 
 server:
   port: 8081
+  tomcat:
+    max-swallow-size: 16MB
   # 내부망 프록시가 붙인 X-Forwarded-* 만 신뢰해 실제 클라이언트 IP·프로토콜을 복원한다. (호출 제한, CORS 판정에 사용)
   forward-headers-strategy: native
 

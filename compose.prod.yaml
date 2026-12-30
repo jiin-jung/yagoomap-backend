@@ -36,6 +36,7 @@ services:
       SPRING_FLYWAY_BASELINEONMIGRATE: ${SPRING_FLYWAY_BASELINEONMIGRATE:-false}
       REDIS_URL: redis://redis:6379
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      YAGOOMAP_IMAGES_DIRECTORY: /app/images
       KAKAO_LOCAL_BASE_URL: https://dapi.kakao.com
       KAKAO_LOCAL_REST_API_KEY: ${KAKAO_REST_API_KEY:-}
       NAVER_IMAGE_BASE_URL: https://openapi.naver.com
@@ -46,6 +47,7 @@ services:
       SPRINGDOC_SWAGGER_UI_ENABLED: "false"
     volumes:
       - app-logs:/app/logs
+      - app-images:/app/images
     depends_on:
       mysql: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -153,5 +155,6 @@ volumes:
   mysql-data:
   caddy-data:
   app-logs:
+  app-images:
   prometheus-data:
   grafana-data:

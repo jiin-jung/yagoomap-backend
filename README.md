@@ -60,6 +60,7 @@ INCHEON_BUS_API_KEY=
 
 - API 문서: http://localhost:8081/swagger-ui.html
 - 관리자 화면: http://localhost:8081/admin.html
+- 제보 사진은 기본 `data/images`에 저장되며 `YAGOOMAP_IMAGES_DIRECTORY`로 위치를 바꿀 수 있습니다.
 
 ## 운영 환경
 
@@ -73,6 +74,7 @@ INCHEON_BUS_API_KEY=
 ```
 
 - 접속: https://localhost , 관리자 화면: https://localhost/admin.html
+- 운영 제보 사진은 Docker의 `app-images` 볼륨(`/app/images`)에 저장됩니다.
 - 모니터링(Grafana): http://localhost:3001 (계정 `admin`, 비밀번호는 `~/.yagoomap/prod.env`의 `GRAFANA_ADMIN_PASSWORD`)
 - 비밀값: 처음 실행할 때 `~/.yagoomap/prod.env`가 만들어집니다. 외부 API 키를 채운 뒤 다시 배포하세요.
 - `./prod.sh down -v`는 운영 DB까지 삭제하므로 쓰지 않습니다.

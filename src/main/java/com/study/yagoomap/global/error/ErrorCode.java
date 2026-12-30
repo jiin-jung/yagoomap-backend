@@ -11,6 +11,7 @@ public enum ErrorCode {
     NOT_FOUND(HttpStatus.NOT_FOUND, "COMMON_404_001", "요청한 주소를 찾을 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "COMMON_405_001", "지원하지 않는 요청 메서드입니다."),
     NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "COMMON_406_001", "요청한 응답 형식을 지원하지 않습니다."),
+    CONTENT_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "COMMON_413_001", "파일 또는 요청의 크기가 제한을 초과했습니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "COMMON_415_001", "지원하지 않는 요청 본문 형식입니다."),
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "COMMON_429_001", "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."),
     INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "COMMON_500_001", "서버 내부 오류가 발생했습니다."),
@@ -19,6 +20,7 @@ public enum ErrorCode {
     PLACE_DUPLICATED(HttpStatus.CONFLICT, "PLACE_409_001", "이미 등록된 장소입니다."),
 
     REPORT_NOT_FOUND(HttpStatus.NOT_FOUND, "REPORT_404_001", "제보를 찾을 수 없습니다."),
+    REPORT_IMAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "REPORT_404_002", "사진을 찾을 수 없습니다."),
     REPORT_ALREADY_PROCESSED(HttpStatus.CONFLICT, "REPORT_409_001", "이미 처리된 제보입니다."),
     REPORT_ADDRESS_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "REPORT_422_001", "제보 주소에서 좌표를 찾을 수 없습니다."),
 
