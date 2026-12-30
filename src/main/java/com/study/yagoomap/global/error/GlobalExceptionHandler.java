@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @RestControllerAdvice
@@ -90,9 +92,30 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleException(Exception exception, HttpServletRequest request) {
+        // Spring이 상태 코드를 정해 둔 4xx 예외(없는 주소, 지원하지 않는 메서드 등)는 그 상태를 유지한다.
+        if (exception instanceof org.springframework.web.ErrorResponse springError
+                && springError.getStatusCode().is4xxClientError()) {
+            return handleSpringClientError(springError, request);
+        }
         log.error("Unhandled exception: {}", request.getRequestURI(), exception);
         return ResponseEntity
                 .status(ErrorCode.INTERNAL_SERVER_ERROR.status())
                 .body(ErrorResponse.of(ErrorCode.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_SERVER_ERROR.message(), request.getRequestURI()));
+    }
+
+    private ResponseEntity<ErrorResponse> handleSpringClientError(org.springframework.web.ErrorResponse springError, HttpServletRequest request) {
+        int status = springError.getStatusCode().value();
+        ErrorCode errorCode = switch (status) {
+            case 404 -> ErrorCode.NOT_FOUND;
+            case 405 -> ErrorCode.METHOD_NOT_ALLOWED;
+            case 406 -> ErrorCode.NOT_ACCEPTABLE;
+            case 415 -> ErrorCode.UNSUPPORTED_MEDIA_TYPE;
+            default -> ErrorCode.INVALID_REQUEST;
+        };
+        return ResponseEntity
+                .status(status)
+                .headers(springError.getHeaders())
+                .contentType(MediaType.APPLICATION_JSON) // Accept가 JSON이 아니어도 본문을 쓴다.
+                .body(new ErrorResponse(LocalDateTime.now(), status, errorCode.code(), errorCode.message(), request.getRequestURI(), List.of()));
     }
 }
