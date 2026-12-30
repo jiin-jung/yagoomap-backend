@@ -12,6 +12,8 @@ spring:
   data:
     redis:
       url: ${REDIS_URL:redis://localhost:6379}  # 로컬: redis://, Upstash: rediss://
+  flyway:
+    enabled: false
   jpa:
     hibernate:
       ddl-auto: update

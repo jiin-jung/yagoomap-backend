@@ -16,4 +16,5 @@ Spring Boot 4 / Java 21 / MySQL / Redis. 도메인별 패키지(`domain/*`)와 �
 - **비밀값**: 코드·로그·커밋에 넣지 않는다. 개발은 `.env`, 운영은 `~/.yagoomap/prod.env`.
 - **배포**: 운영은 이 컴퓨터의 Docker다. PR로 `main`에 머지한 뒤 `./prod.sh up -d --build`로 배포한다. AWS용 `deploy.yml`은 꺼져 있다.
 - **운영 데이터**: `./prod.sh down -v`와 운영 볼륨 삭제는 하지 않는다. 확인용 데이터는 개발 환경에서 만든다.
-- **운영 DB**: `ddl-auto: update`라 엔티티 변경이 운영 스키마에 반영된다. 컬럼 이름 변경·삭제는 먼저 확인받는다.
+- **운영 DB**: Flyway가 스키마를 변경하고 Hibernate는 `ddl-auto: validate`로 검증한다. 엔티티의 스키마가 바뀌면 `src/main/resources/db/migration/`에 다음 버전의 `V번호__설명.sql`을 추가한다. 이미 배포한 마이그레이션 파일은 수정하지 않는다. 컬럼 이름 변경·삭제는 먼저 확인받는다.
+- **기존 운영 DB의 첫 Flyway 배포**: 백업을 확보하고 대상이 `yagoomap` DB이며 스키마가 V1과 일치하는지 확인한 뒤, 한 번만 `SPRING_FLYWAY_BASELINEONMIGRATE=true ./prod.sh up -d --build`를 실행한다. `flyway_schema_history`에 `BASELINE` 버전 `1`이 기록되면 이후에는 평소 배포 명령을 사용한다. 빈 DB에는 평소 배포 명령으로 V1부터 적용한다.

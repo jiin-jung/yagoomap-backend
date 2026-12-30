@@ -18,8 +18,12 @@ repositories {
     mavenCentral()
 }
 
+// Spring Boot 4.0.6의 기본 Flyway는 MySQL 8.4에서 버전 경고를 출력한다.
+ext['flyway.version'] = '11.15.0'
+
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
@@ -30,6 +34,8 @@ dependencies {
     developmentOnly 'org.springframework.boot:spring-boot-devtools'
     runtimeOnly 'com.h2database:h2'
     runtimeOnly 'com.mysql:mysql-connector-j'
+    runtimeOnly 'org.flywaydb:flyway-mysql'
+    testImplementation 'org.testcontainers:testcontainers-mysql'
     testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -42,4 +48,7 @@ springBoot {
 
 tasks.named('test') {
     useJUnitPlatform()
+    testLogging {
+        events 'failed', 'skipped'
+    }
 }
