@@ -107,7 +107,7 @@ services:
     image: yagoomap-grafana:latest
     ports:
       # 이 컴퓨터에서만 접속할 수 있다.
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3001:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?}
