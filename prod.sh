@@ -18,6 +18,7 @@ if [ ! -f "$ENV_FILE" ]; then
 ADMIN_PASSWORD=$(openssl rand -hex 12)
 MYSQL_PASSWORD=$(openssl rand -hex 24)
 MYSQL_ROOT_PASSWORD=$(openssl rand -hex 24)
+GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 12)
 KAKAO_REST_API_KEY=
 NAVER_IMAGE_CLIENT_ID=
 NAVER_IMAGE_CLIENT_SECRET=
@@ -27,8 +28,21 @@ EOF
   echo "$ENV_FILE 을 만들었습니다. 외부 API 키는 직접 채워 주세요."
 fi
 
+# 기존 prod.env 에 GRAFANA_ADMIN_PASSWORD 가 없으면 한 번만 추가한다.
+if ! grep -q '^GRAFANA_ADMIN_PASSWORD=' "$ENV_FILE"; then
+  (
+    umask 077
+    if [ -s "$ENV_FILE" ] && [ "$(tail -c 1 "$ENV_FILE" | wc -l)" -eq 0 ]; then
+      printf '\n' >> "$ENV_FILE"
+    fi
+    printf 'GRAFANA_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 12)" >> "$ENV_FILE"
+  )
+  chmod 600 "$ENV_FILE"
+  echo "$ENV_FILE 에 GRAFANA_ADMIN_PASSWORD 를 추가했습니다."
+fi
+
 # 셸에 같은 이름의 변수가 있으면 env 파일보다 우선하므로 지운다.
-unset ADMIN_PASSWORD MYSQL_PASSWORD MYSQL_ROOT_PASSWORD KAKAO_REST_API_KEY \
-  NAVER_IMAGE_CLIENT_ID NAVER_IMAGE_CLIENT_SECRET INCHEON_BUS_API_KEY
+unset ADMIN_PASSWORD MYSQL_PASSWORD MYSQL_ROOT_PASSWORD GRAFANA_ADMIN_PASSWORD \
+  KAKAO_REST_API_KEY NAVER_IMAGE_CLIENT_ID NAVER_IMAGE_CLIENT_SECRET INCHEON_BUS_API_KEY
 
 exec docker compose --env-file "$ENV_FILE" -f compose.prod.yaml "$@"
