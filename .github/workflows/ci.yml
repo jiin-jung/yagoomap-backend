@@ -60,6 +60,7 @@ jobs:
           ADMIN_PASSWORD: dummy
           MYSQL_PASSWORD: dummy
           MYSQL_ROOT_PASSWORD: dummy
+          GRAFANA_ADMIN_PASSWORD: dummy
         run: docker compose -f compose.prod.yaml config -q
 
       - name: Validate shell scripts
