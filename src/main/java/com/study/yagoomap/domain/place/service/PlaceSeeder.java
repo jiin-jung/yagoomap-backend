@@ -77,7 +77,7 @@ public class PlaceSeeder {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
                 reader.readLine();
                 // 줄마다 전체 조회하지 않도록 한 번만 불러오고, 새로 저장한 장소를 이어 붙인다.
-                List<PlaceEntity> existing = new ArrayList<>(placeService.duplicateCandidates());
+                List<PlaceEntity> existing = new ArrayList<>(placeRepository.findAll());
                 String line;
                 while ((line = reader.readLine()) != null) {
                     saveCsvPlace(parseCsvLine(line), existing);
@@ -114,9 +114,7 @@ public class PlaceSeeder {
         place.setCategoryName(categoryName);
         place.setStatus(status);
         placeRepository.save(place);
-        if (!"INACTIVE".equals(status)) {
-            existing.add(place);
-        }
+        existing.add(place);
     }
 
     private List<String> parseCsvLine(String line) {
