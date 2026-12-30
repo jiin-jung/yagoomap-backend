@@ -260,7 +260,11 @@ function resetPlaceForm() {
 }
 
 async function deletePlace(placeId) {
-    await fetch(`/api/places/${placeId}`, {method: "DELETE"});
+    const response = await fetch(`/api/places/${placeId}`, {method: "DELETE"});
+    if (!response.ok) {
+        showToast("장소를 비활성화하지 못했습니다.");
+        return;
+    }
     showToast("장소를 비활성화했습니다.");
     await Promise.all([loadDashboard(), loadPlaces()]);
 }

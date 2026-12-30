@@ -282,6 +282,8 @@ Notice
 | GET | `/api/admin/stats` | 운영 통계 조회 |
 | POST | `/api/admin/games/sync` | KBO 경기 데이터 수동 동기화 |
 
+> `/api/admin/**`, 장소 등록·수정·삭제, 리뷰 삭제, `/api/crawl-candidates/bulk`는 관리자 HTTP Basic 인증이 필요합니다.
+
 ---
 
 ## 🛠️ 로컬 실행 방법
@@ -290,6 +292,7 @@ Notice
 
 - **Java 21**
 - **Redis** (기본 주소 `redis://localhost:6379`, `REDIS_URL` 환경 변수로 재정의 가능)
+- **관리자 비밀번호**: `.env`의 `ADMIN_PASSWORD` (계정명 `admin`, 미설정 시 기동 로그에 임의 비밀번호 출력)
 - **MySQL** (선택: 루트 `compose.yaml` 기준 `localhost:3307` / DB `yagoomap`)
 
 ### 실행 및 테스트

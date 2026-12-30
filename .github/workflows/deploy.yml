@@ -9,6 +9,16 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # 비밀번호가 없거나 셸·YAML 에서 변형될 수 있는 문자가 있으면 배포를 중단한다.
+      - name: Validate ADMIN_PASSWORD
+        env:
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          if [[ ! "$ADMIN_PASSWORD" =~ ^[A-Za-z0-9_-]{16,}$ ]]; then
+            echo "::error::ADMIN_PASSWORD 시크릿은 영문·숫자·_·- 로 16자 이상이어야 합니다."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v3
 
@@ -28,6 +38,9 @@ jobs:
           mkdir -p src/main/resources
           cat > src/main/resources/application-prod.yml << EOF
           spring:
+            security:
+              user:
+                password: "${{ secrets.ADMIN_PASSWORD }}"
             datasource:
               url: ${{ secrets.DB_URL }}
               username: ${{ secrets.DB_USERNAME }}
