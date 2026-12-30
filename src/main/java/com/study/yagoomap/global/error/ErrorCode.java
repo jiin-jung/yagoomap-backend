@@ -16,6 +16,7 @@ public enum ErrorCode {
 
     REPORT_NOT_FOUND(HttpStatus.NOT_FOUND, "REPORT_404_001", "제보를 찾을 수 없습니다."),
     REPORT_ALREADY_PROCESSED(HttpStatus.CONFLICT, "REPORT_409_001", "이미 처리된 제보입니다."),
+    REPORT_ADDRESS_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "REPORT_422_001", "제보 주소에서 좌표를 찾을 수 없습니다."),
 
     REVIEW_NOT_FOUND(HttpStatus.NOT_FOUND, "REVIEW_404_001", "리뷰를 찾을 수 없습니다."),
 

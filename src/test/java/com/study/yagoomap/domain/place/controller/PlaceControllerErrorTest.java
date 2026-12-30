@@ -2,17 +2,26 @@ package com.study.yagoomap.domain.place.controller;
 
 import com.study.yagoomap.domain.place.dto.CrawlCandidateRequest;
 import com.study.yagoomap.domain.place.dto.ReportRequest;
+import com.study.yagoomap.domain.place.service.KakaoLocalClient;
 import com.study.yagoomap.domain.place.service.PlaceService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -32,6 +41,9 @@ class PlaceControllerErrorTest {
 
     @Autowired
     private PlaceService placeService;
+
+    @MockitoBean
+    private KakaoLocalClient kakaoLocalClient;
 
     @Test
     void rejectsInjectedIncheonQueryParameter() throws Exception {
@@ -65,12 +77,46 @@ class PlaceControllerErrorTest {
         postAdminJson(path + "/" + action, "approve".equals(action) ? coordinates : reason)
                 .andExpect(status().isOk());
 
+        postAdminJson(path + "/approve", "{}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REPORT_409_001"));
         postAdminJson(path + "/approve", coordinates)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REPORT_409_001"));
         postAdminJson(path + "/reject", reason)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REPORT_409_001"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "좌표 생략, '{}'",
+            "경도 0, '{\"latitude\":37.56,\"longitude\":0}'",
+            "위도 0, '{\"latitude\":0,\"longitude\":126.97}'"
+    })
+    void keepsAnUnresolvedReportPendingAndAllowsRetryWithCoordinates(String scenario, String approval) throws Exception {
+        String address = "서울 중구 찾을수없는길 1";
+        var report = placeService.createReport(new ReportRequest(
+                "주소 검색 실패 제보 " + scenario, address, 1L, "LG 트윈스", "", ""
+        ));
+        when(kakaoLocalClient.searchAddress(address)).thenReturn(Optional.empty());
+        String path = "/api/admin/reports/" + report.id() + "/approve";
+
+        postAdminJson(path, approval)
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("REPORT_422_001"))
+                .andExpect(jsonPath("$.message").value("제보 주소에서 좌표를 찾을 수 없습니다."));
+        assertThat(placeService.findReport(report.id()).status()).isEqualTo("PENDING");
+
+        postAdminJson(path, """
+                {"latitude":37.56,"longitude":126.97}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.latitude").value(37.56))
+                .andExpect(jsonPath("$.longitude").value(126.97));
+        assertThat(placeService.findReport(report.id()).status()).isEqualTo("APPROVED");
+        verify(kakaoLocalClient).searchAddress(address);
+        verifyNoMoreInteractions(kakaoLocalClient);
     }
 
     @ParameterizedTest

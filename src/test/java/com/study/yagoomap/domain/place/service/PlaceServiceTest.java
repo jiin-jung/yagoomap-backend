@@ -12,6 +12,8 @@ import com.study.yagoomap.domain.place.dto.RejectReportRequest;
 import com.study.yagoomap.domain.place.dto.ReportRequest;
 import com.study.yagoomap.domain.place.dto.Review;
 import com.study.yagoomap.domain.place.dto.ReviewRequest;
+import com.study.yagoomap.global.error.ApiException;
+import com.study.yagoomap.global.error.ErrorCode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -21,10 +23,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(properties = {
@@ -79,7 +84,65 @@ class PlaceServiceTest {
 
         assertThat(place.name()).isEqualTo("문학 와이번스펍");
         assertThat(place.team()).isEqualTo("SSG 랜더스");
+        assertThat(place.latitude()).isEqualTo(37.4350);
+        assertThat(place.longitude()).isEqualTo(126.6930);
+        verifyNoInteractions(kakaoLocalClient);
         assertThat(placeService.findReport(report.id()).status()).isEqualTo("APPROVED");
+    }
+
+    @Test
+    void resolvesReportCoordinatesOutsideAnActiveTransaction() {
+        String address = "인천 미추홀구 매소홀로 618";
+        var report = placeService.createReport(new ReportRequest(
+                "좌표 검색 제보", address, 4L, "SSG 랜더스", "", ""
+        ));
+        when(kakaoLocalClient.searchAddress(address)).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return Optional.of(new KakaoLocalClient.KakaoAddressDocument(37.435, 126.693));
+        });
+
+        var place = new TransactionTemplate(transactionManager).execute(status -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            return placeService.approveReport(report.id(), new ApproveReportRequest(null, null, 0, 0, 0, null));
+        });
+
+        assertThat(place.latitude()).isEqualTo(37.435);
+        assertThat(place.longitude()).isEqualTo(126.693);
+        assertThat(placeService.findReport(report.id()).status()).isEqualTo("APPROVED");
+    }
+
+    @Test
+    void rollsBackReportApprovalIfPlaceCreationFails() {
+        var report = placeService.createReport(new ReportRequest(
+                "잠실 야구포차", "서울 송파구 올림픽로 25", 1L, "LG 트윈스", "", ""
+        ));
+
+        assertThatThrownBy(() -> placeService.approveReport(
+                report.id(), new ApproveReportRequest(null, null, 37.5122, 127.0719, 0, null)
+        )).isInstanceOfSatisfying(ApiException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.PLACE_DUPLICATED));
+
+        assertThat(placeService.findReport(report.id()).status()).isEqualTo("PENDING");
+    }
+
+    @Test
+    void refusesApprovalIfReportWasRejectedWhileResolvingCoordinates() {
+        String address = "대전 중구 중앙로 1";
+        var report = placeService.createReport(new ReportRequest(
+                "동시 처리 제보", address, 2L, "한화 이글스", "", ""
+        ));
+        when(kakaoLocalClient.searchAddress(address)).thenAnswer(invocation -> {
+            placeService.rejectReport(report.id(), new RejectReportRequest("검수 반려"));
+            return Optional.of(new KakaoLocalClient.KakaoAddressDocument(36.32, 127.42));
+        });
+
+        assertThatThrownBy(() -> placeService.approveReport(
+                report.id(), new ApproveReportRequest(null, null, 0, 0, 0, null)
+        )).isInstanceOfSatisfying(ApiException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.REPORT_ALREADY_PROCESSED));
+
+        assertThat(placeService.findReport(report.id()).status()).isEqualTo("REJECTED");
+        assertThat(placeService.findPlaces(new PlaceSearchCondition(null, null, "동시 처리 제보"))).isEmpty();
     }
 
     @Test

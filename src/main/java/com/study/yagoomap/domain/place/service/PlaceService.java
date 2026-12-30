@@ -192,28 +192,43 @@ public class PlaceService {
         return toReport(findReportEntity(reportId));
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Place approveReport(long reportId, ApproveReportRequest request) {
-        ReportEntity report = findPendingReportForUpdate(reportId);
-        report.setStatus(APPROVED);
-        report.setRejectReason(null);
+        if (request.latitude() == 0 || request.longitude() == 0) {
+            String reportAddress = reportRepository.findAddressByIdAndStatus(reportId, PENDING)
+                    .orElseThrow(() -> new ApiException(reportRepository.existsById(reportId)
+                            ? ErrorCode.REPORT_ALREADY_PROCESSED : ErrorCode.REPORT_NOT_FOUND));
+            var coordinates = kakaoLocalClient.searchAddress(valueOrDefault(request.address(), reportAddress))
+                    .orElseThrow(() -> new ApiException(ErrorCode.REPORT_ADDRESS_NOT_FOUND));
+            return saveApprovedReport(reportId, request, coordinates.latitude(), coordinates.longitude());
+        }
+        return saveApprovedReport(reportId, request, request.latitude(), request.longitude());
+    }
 
-        return createPlace(new PlaceRequest(
-                null,
-                valueOrDefault(request.name(), report.getPlaceName()),
-                valueOrDefault(request.address(), report.getAddress()),
-                request.latitude(),
-                request.longitude(),
-                request.teamId() == 0 ? report.getTeamId() : request.teamId(),
-                valueOrDefault(request.team(), report.getTeam()),
-                "술집",
-                null,
-                "",
-                "",
-                "",
-                report.getContent(),
-                List.of("제보 승인"),
-                ACTIVE
-        ));
+    private Place saveApprovedReport(long reportId, ApproveReportRequest request, double latitude, double longitude) {
+        return transactionTemplate.execute(status -> {
+            ReportEntity report = findPendingReportForUpdate(reportId);
+            report.setStatus(APPROVED);
+            report.setRejectReason(null);
+
+            return createPlace(new PlaceRequest(
+                    null,
+                    valueOrDefault(request.name(), report.getPlaceName()),
+                    valueOrDefault(request.address(), report.getAddress()),
+                    latitude,
+                    longitude,
+                    request.teamId() == 0 ? report.getTeamId() : request.teamId(),
+                    valueOrDefault(request.team(), report.getTeam()),
+                    "술집",
+                    null,
+                    "",
+                    "",
+                    "",
+                    report.getContent(),
+                    List.of("제보 승인"),
+                    ACTIVE
+            ));
+        });
     }
 
     public Report rejectReport(long reportId, RejectReportRequest request) {
