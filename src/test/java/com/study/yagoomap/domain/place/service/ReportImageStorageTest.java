@@ -21,9 +21,14 @@ import org.springframework.transaction.support.AbstractPlatformTransactionManage
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -200,6 +205,91 @@ class ReportImageStorageTest {
         assertThat(storedFiles()).hasSize(1);
     }
 
+    @Test
+    void rejectsJpegWithTooManyScansBeforeAcquiringPermit() throws Exception {
+        var storage = new ReportImageStorage(imageDirectory.toString(), Duration.ofMillis(100));
+        var excessiveBaselineScans = new MockMultipartFile(
+                "images", "scans.jpg", "image/jpeg", syntheticJpeg(0xc0, 64, 32, 3, 31)
+        );
+        var excessiveProgressiveScans = new MockMultipartFile(
+                "images", "progressive-scans.jpg", "image/jpeg", syntheticJpeg(0xc2, 64, 32, 3, 31)
+        );
+
+        whilePermitIsHeld(storage, () -> {
+            assertThatThrownBy(() -> storage.store(excessiveBaselineScans))
+                    .isInstanceOfSatisfying(ApiException.class,
+                            error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
+            assertThatThrownBy(() -> storage.store(excessiveProgressiveScans))
+                    .isInstanceOfSatisfying(ApiException.class,
+                            error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
+        });
+    }
+
+    @Test
+    void rejectsLargeProgressiveJpegBeforeAcquiringPermit() throws Exception {
+        var storage = new ReportImageStorage(imageDirectory.toString(), Duration.ofMillis(100));
+        List<MockMultipartFile> largeProgressives = List.of(
+                new MockMultipartFile("images", "sof2.jpg", "image/jpeg", syntheticJpeg(0xc2, 4_001, 3_000, 3, 1)),
+                new MockMultipartFile("images", "sof6.jpg", "image/jpeg", syntheticJpeg(0xc6, 4_001, 3_000, 3, 1)),
+                new MockMultipartFile("images", "sof10.jpg", "image/jpeg", syntheticJpeg(0xca, 4_001, 3_000, 3, 1)),
+                new MockMultipartFile("images", "sof14.jpg", "image/jpeg", syntheticJpeg(0xce, 4_001, 3_000, 3, 1))
+        );
+
+        whilePermitIsHeld(storage, () -> {
+            for (var largeProgressive : largeProgressives) {
+                assertThatThrownBy(() -> storage.store(largeProgressive))
+                        .isInstanceOfSatisfying(ApiException.class, error -> {
+                            assertThat(error.errorCode()).isEqualTo(ErrorCode.CONTENT_TOO_LARGE);
+                            assertThat(error.getMessage()).contains("1,200만");
+                        });
+            }
+        });
+    }
+
+    @Test
+    void rejectsJpegWithUnsupportedComponentCount() throws Exception {
+        var storage = new ReportImageStorage(imageDirectory.toString(), Duration.ofSeconds(1));
+        var fourChannel = new MockMultipartFile(
+                "images", "cmyk.jpg", "image/jpeg", syntheticJpeg(0xc0, 64, 32, 4, 1)
+        );
+        var twoChannel = new MockMultipartFile(
+                "images", "two-channel.jpg", "image/jpeg", syntheticJpeg(0xc0, 64, 32, 2, 1)
+        );
+
+        assertThatThrownBy(() -> storage.store(fourChannel))
+                .isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
+        assertThatThrownBy(() -> storage.store(twoChannel))
+                .isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
+    }
+
+    @Test
+    void allowsNormalProgressiveExifThumbnailAndBaseline40MegapixelJpeg() throws Exception {
+        var storage = new ReportImageStorage(imageDirectory.toString(), Duration.ofSeconds(1));
+
+        byte[] progressive = progressiveJpeg(320, 240);
+        assertThat(containsMarker(progressive, 0xc2)).isTrue();
+        assertThat(countMarker(progressive, 0xda)).isGreaterThan(1);
+        String progressiveFile = storage.store(
+                new MockMultipartFile("images", "web.jpg", "image/jpeg", progressive));
+        BufferedImage storedProgressive = ImageIO.read(new ByteArrayInputStream(storage.read(progressiveFile)));
+        assertThat(storedProgressive.getWidth()).isEqualTo(320);
+        assertThat(storedProgressive.getHeight()).isEqualTo(240);
+
+        byte[] exifWithThumbnail = jpegWithExifThumbnail(160, 120);
+        String exifFile = storage.store(
+                new MockMultipartFile("images", "camera.jpg", "image/jpeg", exifWithThumbnail));
+        BufferedImage storedExif = ImageIO.read(new ByteArrayInputStream(storage.read(exifFile)));
+        assertThat(storedExif.getWidth()).isEqualTo(160);
+        assertThat(storedExif.getHeight()).isEqualTo(120);
+
+        var baseline40Mp = new MockMultipartFile(
+                "images", "baseline-40mp.jpg", "image/jpeg", syntheticJpeg(0xc0, 8_000, 5_000, 3, 1)
+        );
+        ReportImageStorage.validateJpeg(baseline40Mp);
+    }
+
     private ReportRepository savingReportRepository() {
         var reportRepository = mock(ReportRepository.class);
         when(reportRepository.save(any(ReportEntity.class))).thenAnswer(invocation -> {
@@ -243,11 +333,34 @@ class ReportImageStorageTest {
         }
     }
 
+    private void whilePermitIsHeld(ReportImageStorage storage, Runnable action) throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        MultipartFile blocking = trackingFile(png(), () -> {
+            entered.countDown();
+            await(release);
+        });
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            Future<String> active = executor.submit(() -> storage.store(blocking));
+            assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+            try {
+                action.run();
+            } finally {
+                release.countDown();
+            }
+            assertThat(imageDirectory.resolve(active.get(2, TimeUnit.SECONDS))).exists();
+        }
+    }
+
     private static MultipartFile trackingFile(byte[] bytes, Runnable onDecode) {
+        var calls = new AtomicInteger();
         return new MockMultipartFile("images", "photo.png", "image/png", bytes) {
             @Override
             public InputStream getInputStream() throws IOException {
-                onDecode.run();
+                if (calls.incrementAndGet() == 2) {
+                    onDecode.run();
+                }
                 return super.getInputStream();
             }
         };
@@ -258,6 +371,100 @@ class ReportImageStorageTest {
         var output = new ByteArrayOutputStream();
         ImageIO.write(image, "PNG", output);
         return output.toByteArray();
+    }
+
+    private static byte[] progressiveJpeg(int width, int height) throws IOException {
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(Color.RED);
+            graphics.fillRect(0, 0, width / 2, height);
+            graphics.setColor(Color.BLUE);
+            graphics.fillRect(width / 2, 0, width - width / 2, height);
+        } finally {
+            graphics.dispose();
+        }
+
+        var output = new ByteArrayOutputStream();
+        var writer = ImageIO.getImageWritersByFormatName("jpeg").next();
+        try (var imageOutput = ImageIO.createImageOutputStream(output)) {
+            writer.setOutput(imageOutput);
+            var params = writer.getDefaultWriteParam();
+            params.setProgressiveMode(ImageWriteParam.MODE_DEFAULT);
+            writer.write(null, new IIOImage(image, null, null), params);
+        } finally {
+            writer.dispose();
+        }
+        return output.toByteArray();
+    }
+
+    private static byte[] jpegWithExifThumbnail(int width, int height) throws IOException {
+        byte[] mainJpeg = baselineJpeg(width, height);
+        byte[] thumbnail = baselineJpeg(32, 24);
+        var output = new ByteArrayOutputStream();
+        try (var data = new DataOutputStream(output)) {
+            data.write(mainJpeg, 0, 2); // SOI
+            data.writeShort(0xffe1); // APP1
+            data.writeShort(2 + 6 + thumbnail.length);
+            data.write(new byte[]{'E', 'x', 'i', 'f', 0, 0});
+            data.write(thumbnail);
+            data.write(mainJpeg, 2, mainJpeg.length - 2);
+        }
+        return output.toByteArray();
+    }
+
+    private static byte[] baselineJpeg(int width, int height) throws IOException {
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        var output = new ByteArrayOutputStream();
+        ImageIO.write(image, "JPEG", output);
+        return output.toByteArray();
+    }
+
+    private static byte[] syntheticJpeg(int sofMarker, int width, int height, int components, int scans)
+            throws IOException {
+        var output = new ByteArrayOutputStream();
+        try (var data = new DataOutputStream(output)) {
+            data.writeShort(0xffd8); // SOI
+            data.writeByte(0xff);
+            data.writeByte(sofMarker);
+            data.writeShort(8 + components * 3);
+            data.writeByte(8); // precision
+            data.writeShort(height);
+            data.writeShort(width);
+            data.writeByte(components);
+            for (int component = 1; component <= components; component++) {
+                data.writeByte(component);
+                data.writeByte(0x11);
+                data.writeByte(0);
+            }
+            for (int scan = 0; scan < scans; scan++) {
+                data.writeShort(0xffda); // SOS
+                data.writeShort(6 + 2);
+                data.writeByte(1); // 1 component in scan
+                data.writeByte(1);
+                data.writeByte(0);
+                data.writeByte(0);
+                data.writeByte(63);
+                data.writeByte(0);
+                data.writeByte(0x00); // 최소 엔트로피 데이터
+            }
+            data.writeShort(0xffd9); // EOI
+        }
+        return output.toByteArray();
+    }
+
+    private static boolean containsMarker(byte[] bytes, int marker) {
+        return countMarker(bytes, marker) > 0;
+    }
+
+    private static int countMarker(byte[] bytes, int marker) {
+        int count = 0;
+        for (int index = 0; index < bytes.length - 1; index++) {
+            if ((bytes[index] & 0xff) == 0xff && (bytes[index + 1] & 0xff) == marker) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static final class StubTransactionManager extends AbstractPlatformTransactionManager {

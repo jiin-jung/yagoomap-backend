@@ -17,7 +17,9 @@ import java.awt.Color;
 import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
+import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -38,6 +40,8 @@ class ReportImageStorage {
     private static final long MAX_FILE_BYTES = 5 * 1024 * 1024;
     private static final int MAX_SOURCE_SIDE = 12_000;
     private static final long MAX_SOURCE_PIXELS = 40_000_000;
+    private static final long MAX_PROGRESSIVE_PIXELS = 12_000_000;
+    private static final int MAX_JPEG_SCANS = 30;
     private static final int MAX_OUTPUT_SIDE = 1600;
     private static final Duration DEFAULT_DECODE_WAIT = Duration.ofSeconds(10);
     private static final Pattern FILE_NAME = Pattern.compile(
@@ -61,6 +65,7 @@ class ReportImageStorage {
         if (file.getSize() > MAX_FILE_BYTES) {
             throw new ApiException(ErrorCode.CONTENT_TOO_LARGE, "사진은 장당 5MB 이하여야 합니다.");
         }
+        validateJpeg(file);
         acquireDecodePermit();
         try {
             BufferedImage image = decode(file);
@@ -74,7 +79,7 @@ class ReportImageStorage {
                     if (!ImageIO.write(image, "JPEG", output)) {
                         throw new IOException("JPEG writer is unavailable");
                     }
-                } catch (IOException | RuntimeException exception) {
+                } catch (IOException | RuntimeException | Error exception) {
                     delete(fileName);
                     throw exception;
                 }
@@ -168,6 +173,145 @@ class ReportImageStorage {
         } catch (IOException | IllegalArgumentException | IndexOutOfBoundsException exception) {
             throw invalidImage();
         }
+    }
+
+    static void validateJpeg(MultipartFile file) {
+        try (var input = new BufferedInputStream(file.getInputStream())) {
+            int first = input.read();
+            int second = input.read();
+            if (first != 0xff || second != 0xd8) {
+                return;
+            }
+            validateJpegMarkers(input);
+        } catch (IOException exception) {
+            throw invalidImage();
+        }
+    }
+
+    private static void validateJpegMarkers(InputStream input) throws IOException {
+        int scans = 0;
+        boolean sawSof = false;
+        int marker = nextMarker(input);
+
+        while (marker != -1) {
+            if (marker == 0xd9) { // EOI
+                if (!sawSof || scans == 0) {
+                    throw invalidImage();
+                }
+                return;
+            }
+            if (marker == 0xd8) { // 중복 SOI
+                throw invalidImage();
+            }
+            if (isStandaloneMarker(marker)) {
+                marker = nextMarker(input);
+                continue;
+            }
+
+            int length = readUnsignedShort(input) - 2;
+            if (length < 0) {
+                throw invalidImage();
+            }
+
+            if (isSofMarker(marker)) {
+                validateSof(input, length, isProgressiveSof(marker));
+                sawSof = true;
+                marker = nextMarker(input);
+            } else if (marker == 0xda) { // SOS
+                if (++scans > MAX_JPEG_SCANS) {
+                    throw invalidImage();
+                }
+                input.skipNBytes(length);
+                marker = skipEntropyData(input);
+            } else {
+                input.skipNBytes(length);
+                marker = nextMarker(input);
+            }
+        }
+        throw invalidImage();
+    }
+
+    private static void validateSof(InputStream input, int length, boolean progressive) throws IOException {
+        if (length < 6) {
+            throw invalidImage();
+        }
+        readUnsignedByte(input); // precision
+        int height = readUnsignedShort(input);
+        int width = readUnsignedShort(input);
+        int components = readUnsignedByte(input);
+        if (length < 6 + components * 3 || (components != 1 && components != 3) || width <= 0 || height <= 0) {
+            throw invalidImage();
+        }
+        long pixels = (long) width * height;
+        if (progressive && pixels > MAX_PROGRESSIVE_PIXELS) {
+            throw new ApiException(ErrorCode.CONTENT_TOO_LARGE, "프로그레시브 JPEG 사진은 1,200만 화소 이하여야 합니다.");
+        }
+        if (width > MAX_SOURCE_SIDE || height > MAX_SOURCE_SIDE || pixels > MAX_SOURCE_PIXELS) {
+            throw new ApiException(ErrorCode.CONTENT_TOO_LARGE, "사진의 가로·세로 크기가 제한을 초과했습니다.");
+        }
+        input.skipNBytes(length - 6);
+    }
+
+    private static int nextMarker(InputStream input) throws IOException {
+        int value = input.read();
+        if (value == -1) {
+            return -1;
+        }
+        if (value != 0xff) {
+            throw invalidImage();
+        }
+        do {
+            value = input.read();
+        } while (value == 0xff);
+        if (value == -1 || value == 0x00) {
+            throw invalidImage();
+        }
+        return value;
+    }
+
+    private static int skipEntropyData(InputStream input) throws IOException {
+        int value;
+        while ((value = input.read()) != -1) {
+            if (value != 0xff) {
+                continue;
+            }
+            do {
+                value = input.read();
+            } while (value == 0xff);
+            if (value == -1) {
+                return -1;
+            }
+            if (value == 0x00 || (value >= 0xd0 && value <= 0xd7)) {
+                continue;
+            }
+            return value;
+        }
+        return -1;
+    }
+
+    private static boolean isStandaloneMarker(int marker) {
+        return marker == 0x01 || (marker >= 0xd0 && marker <= 0xd7);
+    }
+
+    private static boolean isSofMarker(int marker) {
+        return marker >= 0xc0 && marker <= 0xcf
+                && marker != 0xc4 && marker != 0xc8 && marker != 0xcc;
+    }
+
+    private static boolean isProgressiveSof(int marker) {
+        return marker == 0xc2 || marker == 0xc6 || marker == 0xca || marker == 0xce;
+    }
+
+    private static int readUnsignedByte(InputStream input) throws IOException {
+        int value = input.read();
+        if (value == -1) {
+            throw invalidImage();
+        }
+        return value;
+    }
+
+    private static int readUnsignedShort(InputStream input) throws IOException {
+        return (readUnsignedByte(input) << 8) | readUnsignedByte(input);
     }
 
     private static ApiException invalidImage() {

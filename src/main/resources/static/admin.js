@@ -3,7 +3,8 @@ const adminState = {
     places: [],
     reports: [],
     crawlCandidates: [],
-    editingPlaceId: null
+    editingPlaceId: null,
+    editingPlaceStatus: null
 };
 
 const dashboardStats = document.querySelector("#dashboardStats");
@@ -216,7 +217,13 @@ function renderCrawlCandidates() {
 async function savePlace(event) {
     event.preventDefault();
     const form = event.currentTarget;
-    const body = placeBody(new FormData(form));
+    const editingPlace = adminState.editingPlaceId
+        ? adminState.places.find(place => place.id === adminState.editingPlaceId)
+        : null;
+    const status = adminState.editingPlaceId
+        ? (editingPlace?.status ?? adminState.editingPlaceStatus)
+        : "ACTIVE";
+    const body = placeBody(new FormData(form), status);
 
     if (adminState.editingPlaceId) {
         await sendJson(`/api/places/${adminState.editingPlaceId}`, "PATCH", body);
@@ -232,6 +239,7 @@ async function savePlace(event) {
 
 function startEditPlace(place) {
     adminState.editingPlaceId = place.id;
+    adminState.editingPlaceStatus = place.status;
     placeFormTitle.textContent = "장소 수정";
     placeFormMode.textContent = `#${place.id} 기존 장소`;
     placeSubmitButton.textContent = "수정 저장";
@@ -252,6 +260,7 @@ function startEditPlace(place) {
 
 function resetPlaceForm() {
     adminState.editingPlaceId = null;
+    adminState.editingPlaceStatus = null;
     placeForm.reset();
     placeForm.elements.latitude.value = "37.5122";
     placeForm.elements.longitude.value = "127.0719";
@@ -338,7 +347,7 @@ async function createCrawlCandidate(event) {
     await loadCrawlCandidates();
 }
 
-function placeBody(data) {
+function placeBody(data, status) {
     return {
         name: data.get("name"),
         address: data.get("address"),
@@ -350,7 +359,7 @@ function placeBody(data) {
         phone: data.get("phone"),
         note: data.get("note"),
         tags: splitList(data.get("tags")),
-        status: "ACTIVE"
+        status
     };
 }
 
