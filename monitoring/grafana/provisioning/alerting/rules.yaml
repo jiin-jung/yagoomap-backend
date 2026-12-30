@@ -1,0 +1,145 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: yagoomap-alerts
+    folder: Yagoomap
+    interval: 30s
+    rules:
+      - uid: yagoomap-app-down
+        title: 앱 다운 (2분)
+        condition: B
+        for: 2m
+        noDataState: Alerting
+        execErrState: Error
+        annotations:
+          summary: 야구맵 백엔드 앱이 2분 이상 응답하지 않습니다.
+        labels:
+          severity: critical
+        isPaused: false
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 'up{job="yagoomap"}'
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    params:
+                      - 1
+                    type: lt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - B
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              refId: B
+
+      - uid: yagoomap-high-5xx-ratio
+        title: 5xx 비율 5% 초과 (5분)
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: 최근 5분간 API 5xx 응답 비율이 5%를 초과했습니다 (최소 20건 이상 기준).
+        labels:
+          severity: warning
+        isPaused: false
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 'sum(increase(http_server_requests_seconds_count{application="yagoomap", uri!~"/actuator.*", status=~"5.."}[5m])) / (sum(increase(http_server_requests_seconds_count{application="yagoomap", uri!~"/actuator.*"}[5m])) >= 20)'
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    params:
+                      - 0.05
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - B
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              refId: B
+
+      - uid: yagoomap-db-connection-pending
+        title: DB 커넥션 대기 발생
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: HikariCP DB 커넥션 풀에 대기 중인 요청이 발생했습니다.
+        labels:
+          severity: warning
+        isPaused: false
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 'max(hikaricp_connections_pending{application="yagoomap"})'
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    params:
+                      - 0
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - B
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              refId: B
