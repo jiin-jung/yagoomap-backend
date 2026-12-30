@@ -15,7 +15,10 @@
                 <span>야구틀어주는술집</span>
                 <small>LG TWINS MAP</small>
             </a>
-            <a class="icon-button" href="/admin.html" aria-label="관리자">A</a>
+            <div class="report-actions">
+                <button class="admin-primary" id="openReport" type="button" aria-haspopup="dialog">장소 제보</button>
+                <a class="icon-button" href="/admin.html" aria-label="관리자">A</a>
+            </div>
         </nav>
 
         <div class="hero-row">
@@ -84,6 +87,27 @@
     </nav>
 </main>
 
+<dialog class="report-dialog" id="reportDialog" aria-labelledby="reportTitle">
+    <form id="reportForm">
+        <h2 id="reportTitle">장소 제보</h2>
+        <label>장소명<input name="placeName" maxlength="255" required autofocus></label>
+        <label>주소<input name="address" maxlength="255" required></label>
+        <label>구단<input name="team" maxlength="255" list="reportTeams" required></label>
+        <datalist id="reportTeams"></datalist>
+        <label>내용<textarea name="content" maxlength="255" rows="3"></textarea></label>
+        <label>참고 링크<input name="referenceLink" type="url" maxlength="255" placeholder="https://"></label>
+        <label>사진<input name="images" type="file" accept="image/jpeg,image/png" multiple aria-describedby="reportPhotoHint"></label>
+        <small id="reportPhotoHint">JPEG 또는 PNG, 장당 5MB, 최대 3장</small>
+        <div class="photo-strip" id="reportPreview"></div>
+        <p id="reportStatus" role="status"></p>
+        <div class="report-actions">
+            <button class="admin-primary" type="submit">제보 보내기</button>
+            <button class="admin-secondary" id="closeReport" type="button">닫기</button>
+        </div>
+    </form>
+</dialog>
+
+<script src="/html.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

@@ -26,7 +26,10 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -34,9 +37,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -139,6 +144,32 @@ public class PlaceController {
     @PostMapping("/api/reports")
     public Report createReport(@Valid @RequestBody ReportRequest request) {
         return placeService.createReport(request);
+    }
+
+    @PostMapping(path = "/api/reports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Report createReportWithImages(
+            @Valid @RequestPart("report") ReportRequest request,
+            @RequestPart(name = "images", required = false) List<MultipartFile> images
+    ) {
+        return placeService.createReport(request, images == null ? List.of() : images);
+    }
+
+    @GetMapping("/api/admin/reports/{reportId}/photos/{fileName}")
+    public ResponseEntity<byte[]> reportPhoto(@PathVariable long reportId, @PathVariable String fileName) {
+        return jpeg(placeService.findReportPhoto(reportId, fileName));
+    }
+
+    @GetMapping("/api/places/{placeId}/photos/{fileName}")
+    public ResponseEntity<byte[]> placePhoto(@PathVariable long placeId, @PathVariable String fileName) {
+        return jpeg(placeService.findPlacePhoto(placeId, fileName));
+    }
+
+    private ResponseEntity<byte[]> jpeg(byte[] image) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.IMAGE_JPEG)
+                .cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(image);
     }
 
     @GetMapping("/api/admin/reports")

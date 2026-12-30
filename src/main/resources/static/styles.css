@@ -826,6 +826,72 @@ h1 span {
     opacity: 0.45;
 }
 
+.report-dialog {
+    width: min(480px, calc(100% - 32px));
+    max-height: calc(100dvh - 32px);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 22px;
+    color: var(--ink);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+}
+
+.report-dialog::backdrop {
+    background: rgba(17, 18, 23, 0.55);
+}
+
+.report-dialog form,
+.report-dialog label {
+    display: grid;
+    gap: 8px;
+}
+
+.report-dialog h2,
+#reportStatus {
+    margin: 0;
+}
+
+.report-dialog label {
+    margin-top: 4px;
+    font-weight: 700;
+}
+
+.report-dialog input,
+.report-dialog textarea {
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px;
+    font: inherit;
+    font-weight: 400;
+}
+
+.report-actions,
+.photo-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.photo-strip:not(:empty) {
+    margin-top: 8px;
+}
+
+.photo-strip img {
+    display: block;
+    width: 58px;
+    height: 52px;
+    border-radius: 8px;
+    object-fit: cover;
+}
+
+.report-dialog button:disabled {
+    cursor: wait;
+    opacity: 0.6;
+}
+
 .admin-table-wrap {
     overflow: auto;
 }

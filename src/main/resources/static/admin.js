@@ -158,6 +158,11 @@ function renderReports() {
                 <p>${escapeHtml(report.content)}</p>
                 <small>${escapeHtml(report.team)} · ${formatDate(report.createdAt)}</small>
                 ${report.rejectReason ? `<p class="admin-reason">반려 사유: ${escapeHtml(report.rejectReason)}</p>` : ""}
+                <div class="photo-strip">${(report.photos ?? []).map((photo, index) => `
+                    <a href="${escapeHtml(photo)}" target="_blank" rel="noopener">
+                        <img src="${escapeHtml(photo)}" alt="제보 사진 ${index + 1} 크게 보기 (새 탭)" loading="lazy">
+                    </a>
+                `).join("")}</div>
             </div>
             <div class="admin-actions"></div>
         `;
@@ -396,15 +401,6 @@ function showToast(message) {
     toast.textContent = message;
     toast.classList.add("show");
     window.setTimeout(() => toast.classList.remove("show"), 1800);
-}
-
-function escapeHtml(value) {
-    return String(value ?? "")
-            .replaceAll("&", "&amp;")
-            .replaceAll("<", "&lt;")
-            .replaceAll(">", "&gt;")
-            .replaceAll('"', "&quot;")
-            .replaceAll("'", "&#039;");
 }
 
 function escapeAttribute(value) {

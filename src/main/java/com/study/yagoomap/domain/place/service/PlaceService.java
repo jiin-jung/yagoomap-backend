@@ -31,7 +31,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -58,6 +61,7 @@ public class PlaceService {
     private final CrawlCandidateRepository crawlCandidateRepository;
     private final KakaoLocalClient kakaoLocalClient;
     private final TransactionTemplate transactionTemplate;
+    private final ReportImageStorage reportImageStorage;
 
     public PlaceService(
             PlaceRepository placeRepository,
@@ -65,7 +69,8 @@ public class PlaceService {
             ReviewRepository reviewRepository,
             CrawlCandidateRepository crawlCandidateRepository,
             KakaoLocalClient kakaoLocalClient,
-            PlatformTransactionManager transactionManager
+            PlatformTransactionManager transactionManager,
+            ReportImageStorage reportImageStorage
     ) {
         this.placeRepository = placeRepository;
         this.reportRepository = reportRepository;
@@ -73,6 +78,7 @@ public class PlaceService {
         this.crawlCandidateRepository = crawlCandidateRepository;
         this.kakaoLocalClient = kakaoLocalClient;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.reportImageStorage = reportImageStorage;
     }
 
     @Transactional(readOnly = true)
@@ -97,10 +103,14 @@ public class PlaceService {
     @Transactional(readOnly = true)
     public Place findPlace(long placeId) {
         PlaceEntity place = findActivePlace(placeId);
-        return toPlace(place);
+        return toPlace(place, placePhotoUrls(place));
     }
 
     public Place createPlace(PlaceRequest request) {
+        return createPlace(request, List.of());
+    }
+
+    private Place createPlace(PlaceRequest request, List<String> imageFileNames) {
         Optional<String> duplicateReason = findDuplicateReason(duplicateCandidates(), request.kakaoPlaceId(), request.name(), request.address(), request.phone(), request.latitude(), request.longitude(), null);
         if (duplicateReason.isPresent()) {
             throw new ApiException(ErrorCode.PLACE_DUPLICATED, duplicateReason.get());
@@ -114,7 +124,9 @@ public class PlaceService {
         place.setDistanceMeters(0);
         place.setCreatedAt(now());
         place.setUpdatedAt(now());
-        return toPlace(placeRepository.save(place));
+        place.setPhotos(imageFileNames);
+        PlaceEntity savedPlace = placeRepository.save(place);
+        return toPlace(savedPlace, placePhotoUrls(savedPlace));
     }
 
     public Place updatePlace(long placeId, PlaceRequest request) {
@@ -166,14 +178,39 @@ public class PlaceService {
     }
 
     public Report createReport(ReportRequest request) {
-        return toReport(reportRepository.save(report(
+        return createReport(request, List.of());
+    }
+
+    public Report createReport(ReportRequest request, List<MultipartFile> images) {
+        if (images.size() > 3) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "사진은 최대 3장까지 첨부할 수 있습니다.");
+        }
+        ReportEntity report = report(
                 request.placeName(),
                 request.address(),
                 request.teamId(),
                 request.team(),
                 Optional.ofNullable(request.content()).orElse(""),
                 Optional.ofNullable(request.referenceLink()).orElse("")
-        )));
+        );
+
+        if (!images.isEmpty()) {
+            List<String> storedFiles = new ArrayList<>();
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status == STATUS_ROLLED_BACK) {
+                        storedFiles.forEach(reportImageStorage::delete);
+                    }
+                }
+            });
+            for (MultipartFile image : images) {
+                storedFiles.add(reportImageStorage.store(image));
+            }
+            report.getImageFileNames().addAll(storedFiles);
+        }
+
+        return toReport(reportRepository.save(report), List.of());
     }
 
     @Transactional(readOnly = true)
@@ -190,6 +227,25 @@ public class PlaceService {
     @Transactional(readOnly = true)
     public Report findReport(long reportId) {
         return toReport(findReportEntity(reportId));
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] findReportPhoto(long reportId, String fileName) {
+        ReportEntity report = findReportEntity(reportId);
+        return findPhoto(report.getImageFileNames(), fileName);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] findPlacePhoto(long placeId, String fileName) {
+        PlaceEntity place = findActivePlace(placeId);
+        return findPhoto(place.getPhotos(), fileName);
+    }
+
+    private byte[] findPhoto(List<String> imageFileNames, String fileName) {
+        if (!imageFileNames.contains(fileName)) {
+            throw new ApiException(ErrorCode.REPORT_IMAGE_NOT_FOUND);
+        }
+        return reportImageStorage.read(fileName);
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -227,7 +283,7 @@ public class PlaceService {
                     report.getContent(),
                     List.of("제보 승인"),
                     ACTIVE
-            ));
+            ), report.getImageFileNames());
         });
     }
 
@@ -235,6 +291,16 @@ public class PlaceService {
         ReportEntity report = findPendingReportForUpdate(reportId);
         report.setStatus(REJECTED);
         report.setRejectReason(request.reason());
+        if (!report.getImageFileNames().isEmpty()) {
+            List<String> rejectedFiles = List.copyOf(report.getImageFileNames());
+            report.getImageFileNames().clear();
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    rejectedFiles.forEach(reportImageStorage::delete);
+                }
+            });
+        }
         return toReport(report);
     }
 
@@ -559,6 +625,16 @@ public class PlaceService {
     }
 
     private Place toPlace(PlaceEntity place) {
+        return toPlace(place, List.of());
+    }
+
+    private List<String> placePhotoUrls(PlaceEntity place) {
+        return place.getPhotos().stream()
+                .map(fileName -> "/api/places/" + place.getId() + "/photos/" + fileName)
+                .toList();
+    }
+
+    private Place toPlace(PlaceEntity place, List<String> photos) {
         return new Place(
                 place.getId(),
                 place.getKakaoPlaceId(),
@@ -583,12 +659,22 @@ public class PlaceService {
                 place.getDistanceMeters(),
                 new ArrayList<>(place.getTags()),
                 stringify(place.getCreatedAt()),
-                stringify(place.getUpdatedAt())
+                stringify(place.getUpdatedAt()),
+                photos
         );
     }
 
     private Report toReport(ReportEntity report) {
-        return new Report(report.getId(), report.getPlaceName(), report.getAddress(), report.getTeamId(), report.getTeam(), report.getContent(), report.getReferenceLink(), stringify(report.getCreatedAt()), report.getStatus(), report.getRejectReason());
+        List<String> photos = report.getImageFileNames().stream()
+                .map(fileName -> "/api/admin/reports/" + report.getId() + "/photos/" + fileName)
+                .toList();
+        return toReport(report, photos);
+    }
+
+    private Report toReport(ReportEntity report, List<String> photos) {
+        return new Report(report.getId(), report.getPlaceName(), report.getAddress(), report.getTeamId(),
+                report.getTeam(), report.getContent(), report.getReferenceLink(), stringify(report.getCreatedAt()),
+                report.getStatus(), report.getRejectReason(), photos);
     }
 
     private Review toReview(ReviewEntity review) {
