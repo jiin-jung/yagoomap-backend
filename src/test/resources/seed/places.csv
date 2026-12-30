@@ -1,0 +1,4 @@
+name,address,latitude,longitude,team,teamId,categoryName,category,phone,note,tags,status
+테스트 야구펍,서울 중구 세종대로 10,37.56,126.97,LG 트윈스,1,펍,술집,02-1000-1000,,,ACTIVE
+테스트 휴업펍,인천 미추홀구 매소홀로 618,37.435,126.693,SSG 랜더스,4,펍,술집,032-2000-2000,,,INACTIVE
+테스트 휴업펍,인천 미추홀구 매소홀로 618,37.435,126.693,SSG 랜더스,4,펍,술집,032-2000-2000,,,INACTIVE

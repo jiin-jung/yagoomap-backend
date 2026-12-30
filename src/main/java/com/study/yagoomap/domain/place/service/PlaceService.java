@@ -28,7 +28,10 @@ import com.study.yagoomap.domain.place.repository.ReviewRepository;
 import com.study.yagoomap.global.error.ApiException;
 import com.study.yagoomap.global.error.ErrorCode;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -54,19 +57,22 @@ public class PlaceService {
     private final ReviewRepository reviewRepository;
     private final CrawlCandidateRepository crawlCandidateRepository;
     private final KakaoLocalClient kakaoLocalClient;
+    private final TransactionTemplate transactionTemplate;
 
     public PlaceService(
             PlaceRepository placeRepository,
             ReportRepository reportRepository,
             ReviewRepository reviewRepository,
             CrawlCandidateRepository crawlCandidateRepository,
-            KakaoLocalClient kakaoLocalClient
+            KakaoLocalClient kakaoLocalClient,
+            PlatformTransactionManager transactionManager
     ) {
         this.placeRepository = placeRepository;
         this.reportRepository = reportRepository;
         this.reviewRepository = reviewRepository;
         this.crawlCandidateRepository = crawlCandidateRepository;
         this.kakaoLocalClient = kakaoLocalClient;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     @Transactional(readOnly = true)
@@ -186,32 +192,47 @@ public class PlaceService {
         return toReport(findReportEntity(reportId));
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Place approveReport(long reportId, ApproveReportRequest request) {
-        ReportEntity report = findReportEntity(reportId);
-        report.setStatus(APPROVED);
-        report.setRejectReason(null);
+        if (request.latitude() == 0 || request.longitude() == 0) {
+            String reportAddress = reportRepository.findAddressByIdAndStatus(reportId, PENDING)
+                    .orElseThrow(() -> new ApiException(reportRepository.existsById(reportId)
+                            ? ErrorCode.REPORT_ALREADY_PROCESSED : ErrorCode.REPORT_NOT_FOUND));
+            var coordinates = kakaoLocalClient.searchAddress(valueOrDefault(request.address(), reportAddress))
+                    .orElseThrow(() -> new ApiException(ErrorCode.REPORT_ADDRESS_NOT_FOUND));
+            return saveApprovedReport(reportId, request, coordinates.latitude(), coordinates.longitude());
+        }
+        return saveApprovedReport(reportId, request, request.latitude(), request.longitude());
+    }
 
-        return createPlace(new PlaceRequest(
-                null,
-                valueOrDefault(request.name(), report.getPlaceName()),
-                valueOrDefault(request.address(), report.getAddress()),
-                request.latitude(),
-                request.longitude(),
-                request.teamId() == 0 ? report.getTeamId() : request.teamId(),
-                valueOrDefault(request.team(), report.getTeam()),
-                "술집",
-                null,
-                "",
-                "",
-                "",
-                report.getContent(),
-                List.of("제보 승인"),
-                ACTIVE
-        ));
+    private Place saveApprovedReport(long reportId, ApproveReportRequest request, double latitude, double longitude) {
+        return transactionTemplate.execute(status -> {
+            ReportEntity report = findPendingReportForUpdate(reportId);
+            report.setStatus(APPROVED);
+            report.setRejectReason(null);
+
+            return createPlace(new PlaceRequest(
+                    null,
+                    valueOrDefault(request.name(), report.getPlaceName()),
+                    valueOrDefault(request.address(), report.getAddress()),
+                    latitude,
+                    longitude,
+                    request.teamId() == 0 ? report.getTeamId() : request.teamId(),
+                    valueOrDefault(request.team(), report.getTeam()),
+                    "술집",
+                    null,
+                    "",
+                    "",
+                    "",
+                    report.getContent(),
+                    List.of("제보 승인"),
+                    ACTIVE
+            ));
+        });
     }
 
     public Report rejectReport(long reportId, RejectReportRequest request) {
-        ReportEntity report = findReportEntity(reportId);
+        ReportEntity report = findPendingReportForUpdate(reportId);
         report.setStatus(REJECTED);
         report.setRejectReason(request.reason());
         return toReport(report);
@@ -302,7 +323,7 @@ public class PlaceService {
     }
 
     public Place approveCrawlCandidate(long candidateId, ApproveCrawlCandidateRequest request) {
-        CrawlCandidateEntity candidate = findCrawlCandidateEntity(candidateId);
+        CrawlCandidateEntity candidate = findUnprocessedCrawlCandidateForUpdate(candidateId);
         if (DUPLICATE.equals(candidate.getStatus())) {
             throw new ApiException(ErrorCode.CRAWL_CANDIDATE_DUPLICATED, valueOrDefault(candidate.getDuplicateReason(), ErrorCode.CRAWL_CANDIDATE_DUPLICATED.message()));
         }
@@ -329,13 +350,13 @@ public class PlaceService {
     }
 
     public CrawlCandidate rejectCrawlCandidate(long candidateId, RejectReportRequest request) {
-        CrawlCandidateEntity candidate = findCrawlCandidateEntity(candidateId);
+        CrawlCandidateEntity candidate = findUnprocessedCrawlCandidateForUpdate(candidateId);
         candidate.setStatus(REJECTED);
         candidate.setDuplicateReason(request.reason());
         return toCrawlCandidate(candidate);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public KakaoLocalClient.KakaoPlaceSearchResponse searchKakaoPlaces(KakaoSearchRequest request) {
         return kakaoLocalClient.searchKeyword(new KakaoLocalClient.KakaoPlaceSearchRequest(
                 request.query(), valueOrDefault(request.categoryGroupCode(), "FD6"),
@@ -344,6 +365,7 @@ public class PlaceService {
         ));
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<CrawlCandidate> collectKakaoPlaces(KakaoCollectRequest request) {
         KakaoLocalClient.KakaoPlaceSearchResponse response = kakaoLocalClient.searchKeyword(new KakaoLocalClient.KakaoPlaceSearchRequest(
                 request.query(), valueOrDefault(request.categoryGroupCode(), "FD6"),
@@ -351,10 +373,12 @@ public class PlaceService {
                 request.page(), request.size(), request.sort()
         ));
 
-        List<PlaceEntity> places = duplicateCandidates();
-        return Optional.ofNullable(response.documents()).orElse(List.of()).stream()
-                .map(document -> saveKakaoCandidate(request.query(), document, places))
-                .toList();
+        return transactionTemplate.execute(status -> {
+            List<PlaceEntity> places = duplicateCandidates();
+            return Optional.ofNullable(response.documents()).orElse(List.of()).stream()
+                    .map(document -> saveKakaoCandidate(request.query(), document, places))
+                    .toList();
+        });
     }
 
     private CrawlCandidate saveKakaoCandidate(String keyword, KakaoLocalClient.KakaoPlaceDocument document, List<PlaceEntity> places) {
@@ -503,9 +527,22 @@ public class PlaceService {
                 .orElseThrow(() -> new ApiException(ErrorCode.REPORT_NOT_FOUND));
     }
 
-    private CrawlCandidateEntity findCrawlCandidateEntity(long candidateId) {
-        return crawlCandidateRepository.findById(candidateId)
+    private ReportEntity findPendingReportForUpdate(long reportId) {
+        ReportEntity report = reportRepository.findLockedById(reportId)
+                .orElseThrow(() -> new ApiException(ErrorCode.REPORT_NOT_FOUND));
+        if (!PENDING.equals(report.getStatus())) {
+            throw new ApiException(ErrorCode.REPORT_ALREADY_PROCESSED);
+        }
+        return report;
+    }
+
+    private CrawlCandidateEntity findUnprocessedCrawlCandidateForUpdate(long candidateId) {
+        CrawlCandidateEntity candidate = crawlCandidateRepository.findLockedById(candidateId)
                 .orElseThrow(() -> new ApiException(ErrorCode.CRAWL_CANDIDATE_NOT_FOUND));
+        if (APPROVED.equals(candidate.getStatus()) || REJECTED.equals(candidate.getStatus())) {
+            throw new ApiException(ErrorCode.CRAWL_CANDIDATE_ALREADY_PROCESSED);
+        }
+        return candidate;
     }
 
     private ReportEntity report(String placeName, String address, long teamId, String team, String content, String referenceLink) {

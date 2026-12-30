@@ -1,13 +1,17 @@
 package com.study.yagoomap.domain.place.service;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.study.yagoomap.global.error.ApiException;
 import com.study.yagoomap.global.error.ErrorCode;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriBuilder;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Function;
 
 @Component
@@ -17,17 +21,19 @@ public class KakaoLocalClient {
     private final KakaoLocalProperties properties;
 
     public KakaoLocalClient(KakaoLocalProperties properties) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(5));
+        factory.setReadTimeout(Duration.ofSeconds(8));
         this.restClient = RestClient.builder()
                 .baseUrl(properties.baseUrl())
+                .requestFactory(factory)
                 .defaultHeader("Authorization", "KakaoAK " + properties.restApiKey())
                 .build();
         this.properties = properties;
     }
 
     public KakaoPlaceSearchResponse searchKeyword(KakaoPlaceSearchRequest request) {
-        if (properties.restApiKey() == null || properties.restApiKey().isBlank()) {
-            throw new ApiException(ErrorCode.KAKAO_API_KEY_MISSING);
-        }
+        validateApiKey();
 
         try {
             return restClient.get()
@@ -36,6 +42,37 @@ public class KakaoLocalClient {
                     .body(KakaoPlaceSearchResponse.class);
         } catch (RestClientException exception) {
             throw new ApiException(ErrorCode.KAKAO_API_REQUEST_FAILED);
+        }
+    }
+
+    public Optional<KakaoAddressDocument> searchAddress(String address) {
+        validateApiKey();
+        if (isBlank(address)) {
+            return Optional.empty();
+        }
+
+        try {
+            KakaoAddressSearchResponse response = restClient.get()
+                    .uri(builder -> builder
+                            .path("/v2/local/search/address.json")
+                            .queryParam("query", "{address}")
+                            .queryParam("size", 1)
+                            .build(address))
+                    .retrieve()
+                    .body(KakaoAddressSearchResponse.class);
+            return Optional.ofNullable(response)
+                    .map(KakaoAddressSearchResponse::documents)
+                    .filter(documents -> !documents.isEmpty())
+                    .map(List::getFirst)
+                    .filter(document -> document.latitude() != 0 && document.longitude() != 0);
+        } catch (RestClientException exception) {
+            throw new ApiException(ErrorCode.KAKAO_API_REQUEST_FAILED);
+        }
+    }
+
+    private void validateApiKey() {
+        if (isBlank(properties.restApiKey())) {
+            throw new ApiException(ErrorCode.KAKAO_API_KEY_MISSING);
         }
     }
 
@@ -89,6 +126,15 @@ public class KakaoLocalClient {
     public record KakaoPlaceSearchResponse(
             List<KakaoPlaceDocument> documents,
             KakaoMeta meta
+    ) {
+    }
+
+    private record KakaoAddressSearchResponse(List<KakaoAddressDocument> documents) {
+    }
+
+    public record KakaoAddressDocument(
+            @JsonProperty("y") double latitude,
+            @JsonProperty("x") double longitude
     ) {
     }
 

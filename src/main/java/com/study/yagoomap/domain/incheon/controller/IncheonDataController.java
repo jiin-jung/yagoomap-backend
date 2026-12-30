@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -14,6 +15,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.validation.annotation.Validated;
 
 import java.net.URI;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -39,10 +41,14 @@ public class IncheonDataController {
     /** 기상청 단기예보 발표시각 (내림차순) — 발표 후 약 10분 뒤 제공되어 15분 여유를 둔다. */
     private static final int[] BASE_HOURS = {23, 20, 17, 14, 11, 8, 5, 2};
 
-    private final RestClient restClient = RestClient.create();
+    private final RestClient restClient;
     private final String apiKey;
 
     public IncheonDataController(@Value("${incheon.api-key:${INCHEON_BUS_API_KEY:}}") String apiKey) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(5));
+        factory.setReadTimeout(Duration.ofSeconds(8));
+        this.restClient = RestClient.builder().requestFactory(factory).build();
         this.apiKey = apiKey;
     }
 

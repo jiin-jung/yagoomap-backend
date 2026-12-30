@@ -270,14 +270,36 @@ async function deletePlace(placeId) {
 }
 
 async function approveReport(report) {
-    await sendJson(`/api/admin/reports/${report.id}/approve`, "POST", {
-        name: report.placeName,
-        address: report.address,
-        latitude: 37.5122,
-        longitude: 127.0719,
-        teamId: report.teamId,
-        team: report.team
-    });
+    const url = `/api/admin/reports/${report.id}/approve`;
+
+    try {
+        await sendJson(url, "POST", {});
+    } catch (error) {
+        if (!error.code?.startsWith("KAKAO_") && error.code !== "REPORT_422_001") {
+            showToast(error.message);
+            return;
+        }
+
+        const input = window.prompt(`${error.message}\n위도와 경도를 쉼표로 구분해 입력하세요.`);
+        if (input === null) {
+            return;
+        }
+        const coordinates = input.split(",").map(Number);
+        const [latitude, longitude] = coordinates;
+        if (coordinates.length !== 2 || !Number.isFinite(latitude) || !Number.isFinite(longitude)
+                || latitude === 0 || longitude === 0 || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+            showToast("위도와 경도를 올바르게 입력하세요.");
+            return;
+        }
+
+        try {
+            await sendJson(url, "POST", {latitude, longitude});
+        } catch (retryError) {
+            showToast(retryError.message);
+            return;
+        }
+    }
+
     showToast("제보를 승인하고 장소로 등록했습니다.");
     await Promise.all([loadDashboard(), loadPlaces(), loadReports()]);
 }
@@ -342,7 +364,8 @@ async function sendJson(url, method, body) {
         body: JSON.stringify(body)
     });
     if (!response.ok) {
-        throw new Error(`${url} ${response.status}`);
+        const error = await response.json().catch(() => null);
+        throw Object.assign(new Error(error?.message ?? `${url} ${response.status}`), {code: error?.code});
     }
     return response.status === 204 ? null : response.json();
 }
