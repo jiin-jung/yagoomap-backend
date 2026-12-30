@@ -13,6 +13,7 @@ Spring Boot 4 / Java 21 / MySQL / Redis. 도메인별 패키지(`domain/*`)와 �
 - **인증**: 조회는 기본 공개, 쓰기는 기본 차단. 관리자용 조회 API는 `/api/admin/` 아래에 둔다. 공개 쓰기 API는 `SecurityConfig` 허용 목록과 `SecurityConfigTest`에 함께 추가한다.
 - **에러**: `ApiException` + `ErrorCode`를 쓴다.
 - **외부 API**: 타임아웃을 설정하고, DB 트랜잭션 안에서 호출하지 않는다.
-- **비밀값**: 코드·로그·커밋에 넣지 않는다. 로컬은 `.env`, 운영은 GitHub Secrets.
-- **배포**: `main`에 푸시하면 바로 운영 배포된다. 직접 푸시하지 말고 PR로 올린다.
+- **비밀값**: 코드·로그·커밋에 넣지 않는다. 개발은 `.env`, 운영은 `~/.yagoomap/prod.env`.
+- **배포**: 운영은 이 컴퓨터의 Docker다. PR로 `main`에 머지한 뒤 `./prod.sh up -d --build`로 배포한다. AWS용 `deploy.yml`은 꺼져 있다.
+- **운영 데이터**: `./prod.sh down -v`와 운영 볼륨 삭제는 하지 않는다. 확인용 데이터는 개발 환경에서 만든다.
 - **운영 DB**: `ddl-auto: update`라 엔티티 변경이 운영 스키마에 반영된다. 컬럼 이름 변경·삭제는 먼저 확인받는다.

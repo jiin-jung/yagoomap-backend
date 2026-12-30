@@ -16,7 +16,7 @@
 
 ## 기술 스택
 
-Java 21 · Spring Boot 4 · JPA · MySQL · Redis · Prometheus · GitHub Actions · AWS (EC2, S3, SSM)
+Java 21 · Spring Boot 4 · JPA · MySQL · Redis · Prometheus · Docker Compose · Caddy
 
 ## 구조
 
@@ -61,6 +61,23 @@ INCHEON_BUS_API_KEY=
 - API 문서: http://localhost:8081/swagger-ui.html
 - 관리자 화면: http://localhost:8081/admin.html
 
-## 배포
+## 운영 환경
 
-`main`에 머지하면 GitHub Actions가 빌드해 EC2에 배포합니다. `ADMIN_PASSWORD` 시크릿(영문·숫자·`_`·`-`, 16자 이상)이 없으면 배포가 중단됩니다.
+이 컴퓨터의 Docker에서 HTTPS 프록시(Caddy), 앱, MySQL, Redis를 함께 실행합니다. 외부에는 열지 않습니다.
+
+```bash
+./prod.sh up -d --build   # 배포
+./prod.sh ps              # 상태
+./prod.sh logs -f app     # 로그
+./prod.sh down            # 중지 (데이터는 유지)
+```
+
+- 접속: https://localhost , 관리자 화면: https://localhost/admin.html
+- 비밀값: 처음 실행할 때 `~/.yagoomap/prod.env`가 만들어집니다. 외부 API 키를 채운 뒤 다시 배포하세요.
+- `./prod.sh down -v`는 운영 DB까지 삭제하므로 쓰지 않습니다.
+- 브라우저의 인증서 경고를 없애려면 로컬 인증서를 신뢰하도록 등록합니다.
+
+```bash
+./prod.sh cp proxy:/data/caddy/pki/authorities/local/root.crt /tmp/yagoomap-ca.crt
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /tmp/yagoomap-ca.crt
+```

@@ -1,0 +1,112 @@
+# 운영 환경. 직접 실행하지 말고 ./prod.sh 를 쓴다. (비밀값: ~/.yagoomap/prod.env)
+name: yagoomap-prod
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  proxy:
+    <<: *common
+    image: caddy:2-alpine
+    ports:
+      # 이 컴퓨터에서만 접속할 수 있다.
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+    volumes:
+      - caddy-data:/data
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    depends_on:
+      app: { condition: service_healthy }
+
+  app:
+    <<: *common
+    build: .
+    image: yagoomap-backend:latest
+    mem_limit: 1g
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/yagoomap
+      SPRING_DATASOURCE_USERNAME: yagoomap
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?}
+      REDIS_URL: redis://redis:6379
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      KAKAO_LOCAL_BASE_URL: https://dapi.kakao.com
+      KAKAO_LOCAL_REST_API_KEY: ${KAKAO_REST_API_KEY:-}
+      NAVER_IMAGE_BASE_URL: https://openapi.naver.com
+      NAVER_IMAGE_CLIENT_ID: ${NAVER_IMAGE_CLIENT_ID:-}
+      NAVER_IMAGE_CLIENT_SECRET: ${NAVER_IMAGE_CLIENT_SECRET:-}
+      INCHEON_BUS_API_KEY: ${INCHEON_BUS_API_KEY:-}
+      SPRINGDOC_API_DOCS_ENABLED: "false"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "false"
+    volumes:
+      - app-logs:/app/logs
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health/readiness"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 90s
+      start_interval: 2s
+
+  mysql:
+    <<: *common
+    image: mysql:8.4
+    environment:
+      TZ: Asia/Seoul
+      MYSQL_DATABASE: yagoomap
+      MYSQL_USER: yagoomap
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # 초기화 중인 임시 서버는 TCP 를 열지 않으므로 127.0.0.1 로 확인해야 준비 완료를 구분한다.
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -uyagoomap -e 'select 1' yagoomap"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 90s
+      start_interval: 2s
+
+  redis:
+    <<: *common
+    image: redis:8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+      start_interval: 1s
+
+# 파일을 마운트하지 않고 내용을 넣어, 저장소 폴더를 옮기거나 지워도 컨테이너가 다시 뜬다.
+configs:
+  caddyfile:
+    content: |
+      localhost {
+        # 로컬 인증서. 실제 도메인을 연결하면 주소를 바꾸고 이 줄을 지운다.
+        tls internal
+        encode gzip
+
+        # 상태 확인만 공개하고 지표 등 나머지 actuator 는 내부에서만 본다.
+        @internal {
+          path /actuator /actuator/*
+          not path /actuator/health
+        }
+        respond @internal 404
+
+        reverse_proxy app:8081
+      }
+
+volumes:
+  mysql-data:
+  caddy-data:
+  app-logs:
