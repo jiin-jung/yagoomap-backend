@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 @Transactional
@@ -177,10 +178,12 @@ public class PlaceService {
                 .toList();
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Report createReport(ReportRequest request) {
         return createReport(request, List.of());
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Report createReport(ReportRequest request, List<MultipartFile> images) {
         if (images.size() > 3) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "사진은 최대 3장까지 첨부할 수 있습니다.");
@@ -194,23 +197,45 @@ public class PlaceService {
                 Optional.ofNullable(request.referenceLink()).orElse("")
         );
 
-        if (!images.isEmpty()) {
-            List<String> storedFiles = new ArrayList<>();
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCompletion(int status) {
-                    if (status == STATUS_ROLLED_BACK) {
-                        storedFiles.forEach(reportImageStorage::delete);
+        List<String> storedFiles = storeReportImages(images);
+        if (storedFiles.isEmpty()) {
+            return transactionTemplate.execute(status -> toReport(reportRepository.save(report), List.of()));
+        }
+
+        var synchronizationRegistered = new AtomicBoolean(false);
+        try {
+            return transactionTemplate.execute(status -> {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int completionStatus) {
+                        if (completionStatus == STATUS_ROLLED_BACK) {
+                            storedFiles.forEach(reportImageStorage::delete);
+                        }
                     }
-                }
+                });
+                synchronizationRegistered.set(true);
+                report.getImageFileNames().addAll(storedFiles);
+                return toReport(reportRepository.save(report), List.of());
             });
+        } catch (RuntimeException | Error failure) {
+            if (!synchronizationRegistered.get()) {
+                storedFiles.forEach(reportImageStorage::delete);
+            }
+            throw failure;
+        }
+    }
+
+    private List<String> storeReportImages(List<MultipartFile> images) {
+        List<String> storedFiles = new ArrayList<>();
+        try {
             for (MultipartFile image : images) {
                 storedFiles.add(reportImageStorage.store(image));
             }
-            report.getImageFileNames().addAll(storedFiles);
+            return storedFiles;
+        } catch (RuntimeException | Error failure) {
+            storedFiles.forEach(reportImageStorage::delete);
+            throw failure;
         }
-
-        return toReport(reportRepository.save(report), List.of());
     }
 
     @Transactional(readOnly = true)

@@ -4,6 +4,7 @@ import com.study.yagoomap.global.error.ApiException;
 import com.study.yagoomap.global.error.ErrorCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
@@ -24,7 +25,10 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 @Component
@@ -35,40 +39,65 @@ class ReportImageStorage {
     private static final int MAX_SOURCE_SIDE = 12_000;
     private static final long MAX_SOURCE_PIXELS = 40_000_000;
     private static final int MAX_OUTPUT_SIDE = 1600;
+    private static final Duration DEFAULT_DECODE_WAIT = Duration.ofSeconds(10);
     private static final Pattern FILE_NAME = Pattern.compile(
             "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.jpg");
 
     private final Path directory;
+    private final Duration decodeWait;
+    private final Semaphore decodePermit = new Semaphore(1, true);
 
+    @Autowired
     ReportImageStorage(@Value("${yagoomap.images.directory:data/images}") String directory) {
+        this(directory, DEFAULT_DECODE_WAIT);
+    }
+
+    ReportImageStorage(String directory, Duration decodeWait) {
         this.directory = Path.of(directory).toAbsolutePath().normalize();
+        this.decodeWait = decodeWait;
     }
 
     String store(MultipartFile file) {
         if (file.getSize() > MAX_FILE_BYTES) {
             throw new ApiException(ErrorCode.CONTENT_TOO_LARGE, "사진은 장당 5MB 이하여야 합니다.");
         }
-        BufferedImage image = decode(file);
-        String fileName = UUID.randomUUID() + ".jpg";
-        Path path = path(fileName);
-
+        acquireDecodePermit();
         try {
-            Files.createDirectories(directory);
-            Files.createFile(path);
-            try (var output = Files.newOutputStream(path, LinkOption.NOFOLLOW_LINKS)) {
-                if (!ImageIO.write(image, "JPEG", output)) {
-                    throw new IOException("JPEG writer is unavailable");
+            BufferedImage image = decode(file);
+            String fileName = UUID.randomUUID() + ".jpg";
+            Path path = path(fileName);
+
+            try {
+                Files.createDirectories(directory);
+                Files.createFile(path);
+                try (var output = Files.newOutputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+                    if (!ImageIO.write(image, "JPEG", output)) {
+                        throw new IOException("JPEG writer is unavailable");
+                    }
+                } catch (IOException | RuntimeException exception) {
+                    delete(fileName);
+                    throw exception;
                 }
-            } catch (IOException | RuntimeException exception) {
-                delete(fileName);
-                throw exception;
+            } catch (IOException exception) {
+                throw new UncheckedIOException("Could not store report photo", exception);
+            } finally {
+                image.flush();
             }
-        } catch (IOException exception) {
-            throw new UncheckedIOException("Could not store report photo", exception);
+            return fileName;
         } finally {
-            image.flush();
+            decodePermit.release();
         }
-        return fileName;
+    }
+
+    private void acquireDecodePermit() {
+        try {
+            if (!decodePermit.tryAcquire(decodeWait.toMillis(), TimeUnit.MILLISECONDS)) {
+                throw new ApiException(ErrorCode.TOO_MANY_REQUESTS, "사진 처리 요청이 많아 잠시 후 다시 시도해 주세요.");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new ApiException(ErrorCode.TOO_MANY_REQUESTS, "사진 처리 대기가 중단되었습니다. 잠시 후 다시 시도해 주세요.");
+        }
     }
 
     byte[] read(String fileName) {

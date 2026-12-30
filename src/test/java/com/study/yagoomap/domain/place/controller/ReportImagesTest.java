@@ -18,7 +18,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -29,11 +31,13 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.CRC32;
 
@@ -212,6 +216,30 @@ class ReportImagesTest {
         assertThatThrownBy(() -> placeService.createReport(invalidReport, List.of(png, png)))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(storedFiles()).containsExactlyElementsOf(before);
+    }
+
+    @Test
+    void decodesImagesOutsideAnActiveTransaction() throws Exception {
+        var transactionActiveDuringDecode = new AtomicBoolean(true);
+        MultipartFile image = new MockMultipartFile("images", "photo.png", "image/png", png()) {
+            @Override
+            public InputStream getInputStream() throws IOException {
+                transactionActiveDuringDecode.set(TransactionSynchronizationManager.isActualTransactionActive());
+                return super.getInputStream();
+            }
+        };
+
+        var report = new TransactionTemplate(transactionManager).execute(status -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            return placeService.createReport(
+                    new ReportRequest("트랜잭션 분리 제보", "서울 마포구 월드컵로 100", 1, "LG 트윈스", "중계", ""),
+                    List.of(image)
+            );
+        });
+
+        assertThat(transactionActiveDuringDecode).isFalse();
+        assertThat(report.status()).isEqualTo("PENDING");
+        mockMvc.perform(get(adminPhoto(report.id())).with(admin())).andExpect(status().isOk());
     }
 
     @Test
