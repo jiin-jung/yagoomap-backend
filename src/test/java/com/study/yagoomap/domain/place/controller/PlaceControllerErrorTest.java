@@ -7,6 +7,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -41,6 +42,7 @@ class PlaceControllerErrorTest {
     @Test
     void returnsDuplicatePlaceError() throws Exception {
         mockMvc.perform(post("/api/places")
+                        .with(httpBasic("admin", "test-password"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -112,7 +114,8 @@ class PlaceControllerErrorTest {
 
         String reviewId = response.replaceAll(".*\\\"id\\\":(\\d+).*", "$1");
 
-        mockMvc.perform(delete("/api/places/1/reviews/{reviewId}", reviewId))
+        mockMvc.perform(delete("/api/places/1/reviews/{reviewId}", reviewId)
+                        .with(httpBasic("admin", "test-password")))
                 .andExpect(status().isNoContent());
     }
 }
