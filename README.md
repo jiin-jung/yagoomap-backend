@@ -81,3 +81,39 @@ INCHEON_BUS_API_KEY=
 ./prod.sh cp proxy:/data/caddy/pki/authorities/local/root.crt /tmp/yagoomap-ca.crt
 sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /tmp/yagoomap-ca.crt
 ```
+
+### DB 백업과 복구
+
+```bash
+./backup.sh                              # ~/.yagoomap/backups에 최근 14개 보관
+./restore.sh <백업파일>                    # 임시 MySQL에 가져와 테이블별 행 수 출력
+./restore.sh --apply <백업파일>            # 운영 DB 덮어쓰기
+```
+
+운영 복구는 `RESTORE yagoomap-prod`를 터미널에 입력하면 앱을 중지하고 현재 DB를 백업한 뒤 진행합니다. DB 가져오기가 실패하면 직전 백업으로 복구하고 `./prod.sh start app`으로 앱을 다시 시작합니다. 백업 출처를 확인한 뒤 사용하세요.
+
+대상 프로젝트, MySQL 컨테이너, 백업 경로는 각각 `YAGOOMAP_COMPOSE_PROJECT`, `YAGOOMAP_MYSQL_CONTAINER`, `YAGOOMAP_BACKUP_DIR`로 지정할 수 있습니다. 프로젝트를 바꾸면 확인 문구에도 해당 이름을 입력합니다.
+
+### macOS 자동 백업
+
+저장소 루트에서 아래 명령으로 LaunchAgent를 설치합니다. 매일 오전 3시에 실행하며, Mac이 잠들어 있었다면 깨어났을 때 실행합니다. 실행 시 Docker가 켜져 있어야 하며, 로그는 `~/.yagoomap/backup.log`에 남습니다.
+
+```bash
+agent="$HOME/Library/LaunchAgents/io.yagoomap.backup.plist"
+log="$HOME/.yagoomap/backup.log"
+(umask 077; mkdir -p "$HOME/Library/LaunchAgents" "$HOME/.yagoomap"; touch "$log")
+chmod 600 "$log"
+install -m 600 io.yagoomap.backup.plist "$agent"
+plutil -replace ProgramArguments.1 -string "$PWD/backup.sh" "$agent"
+plutil -replace StandardOutPath -string "$log" "$agent"
+plutil -replace StandardErrorPath -string "$log" "$agent"
+plutil -replace EnvironmentVariables.PATH -string "$HOME/.docker/bin:$(plutil -extract EnvironmentVariables.PATH raw -o - "$agent")" "$agent"
+launchctl bootstrap "gui/$(id -u)" "$agent"
+```
+
+해제하려면 다음 명령을 실행합니다.
+
+```bash
+launchctl bootout "gui/$(id -u)/io.yagoomap.backup"
+rm "$HOME/Library/LaunchAgents/io.yagoomap.backup.plist"
+```
