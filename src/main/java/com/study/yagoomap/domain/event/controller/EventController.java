@@ -33,7 +33,7 @@ public class EventController {
     @PostMapping("/api/events")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public void collect(@Valid @RequestBody EventRequest request, HttpServletRequest http) {
-        eventService.record(request, http.getHeader("User-Agent"), maskIp(clientIp(http)));
+        eventService.record(request, http.getHeader("User-Agent"), maskIp(http.getRemoteAddr()));
     }
 
     /** 운영 통계 — 기본 최근 7일. */
@@ -44,14 +44,6 @@ public class EventController {
             @RequestParam(defaultValue = "7") int days
     ) {
         return statsService.stats(days);
-    }
-
-    private static String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 
     /** 개인정보 보호: IPv4 마지막 옥텟 / IPv6 마지막 그룹을 0 으로 마스킹. */

@@ -22,6 +22,8 @@ spring:
 
 server:
   port: 8081
+  # 내부망 프록시가 붙인 X-Forwarded-* 만 신뢰해 실제 클라이언트 IP·프로토콜을 복원한다. (호출 제한, CORS 판정에 사용)
+  forward-headers-strategy: native
 
 # ── 모니터링 (Spring Boot Actuator + Prometheus) ──────────────
 # 공개 노출 엔드포인트는 health / info / prometheus 로 제한한다.
