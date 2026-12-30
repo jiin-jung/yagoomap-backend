@@ -63,7 +63,7 @@ INCHEON_BUS_API_KEY=
 
 ## 운영 환경
 
-이 컴퓨터의 Docker에서 HTTPS 프록시(Caddy), 앱, MySQL, Redis를 함께 실행합니다. 외부에는 열지 않습니다.
+이 컴퓨터의 Docker에서 HTTPS 프록시(Caddy), 앱, MySQL, Redis, Prometheus, Grafana를 함께 실행합니다. 외부에는 열지 않습니다.
 
 ```bash
 ./prod.sh up -d --build   # 배포
@@ -73,6 +73,7 @@ INCHEON_BUS_API_KEY=
 ```
 
 - 접속: https://localhost , 관리자 화면: https://localhost/admin.html
+- 모니터링(Grafana): http://localhost:3000 (계정 `admin`, 비밀번호는 `~/.yagoomap/prod.env`의 `GRAFANA_ADMIN_PASSWORD`)
 - 비밀값: 처음 실행할 때 `~/.yagoomap/prod.env`가 만들어집니다. 외부 API 키를 채운 뒤 다시 배포하세요.
 - `./prod.sh down -v`는 운영 DB까지 삭제하므로 쓰지 않습니다.
 - 브라우저의 인증서 경고를 없애려면 로컬 인증서를 신뢰하도록 등록합니다.
