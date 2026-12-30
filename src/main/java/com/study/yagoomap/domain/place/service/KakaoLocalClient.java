@@ -2,11 +2,13 @@ package com.study.yagoomap.domain.place.service;
 
 import com.study.yagoomap.global.error.ApiException;
 import com.study.yagoomap.global.error.ErrorCode;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriBuilder;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.function.Function;
 
@@ -17,8 +19,12 @@ public class KakaoLocalClient {
     private final KakaoLocalProperties properties;
 
     public KakaoLocalClient(KakaoLocalProperties properties) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(5));
+        factory.setReadTimeout(Duration.ofSeconds(8));
         this.restClient = RestClient.builder()
                 .baseUrl(properties.baseUrl())
+                .requestFactory(factory)
                 .defaultHeader("Authorization", "KakaoAK " + properties.restApiKey())
                 .build();
         this.properties = properties;

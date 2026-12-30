@@ -28,7 +28,10 @@ import com.study.yagoomap.domain.place.repository.ReviewRepository;
 import com.study.yagoomap.global.error.ApiException;
 import com.study.yagoomap.global.error.ErrorCode;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -54,19 +57,22 @@ public class PlaceService {
     private final ReviewRepository reviewRepository;
     private final CrawlCandidateRepository crawlCandidateRepository;
     private final KakaoLocalClient kakaoLocalClient;
+    private final TransactionTemplate transactionTemplate;
 
     public PlaceService(
             PlaceRepository placeRepository,
             ReportRepository reportRepository,
             ReviewRepository reviewRepository,
             CrawlCandidateRepository crawlCandidateRepository,
-            KakaoLocalClient kakaoLocalClient
+            KakaoLocalClient kakaoLocalClient,
+            PlatformTransactionManager transactionManager
     ) {
         this.placeRepository = placeRepository;
         this.reportRepository = reportRepository;
         this.reviewRepository = reviewRepository;
         this.crawlCandidateRepository = crawlCandidateRepository;
         this.kakaoLocalClient = kakaoLocalClient;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     @Transactional(readOnly = true)
@@ -335,7 +341,7 @@ public class PlaceService {
         return toCrawlCandidate(candidate);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public KakaoLocalClient.KakaoPlaceSearchResponse searchKakaoPlaces(KakaoSearchRequest request) {
         return kakaoLocalClient.searchKeyword(new KakaoLocalClient.KakaoPlaceSearchRequest(
                 request.query(), valueOrDefault(request.categoryGroupCode(), "FD6"),
@@ -344,6 +350,7 @@ public class PlaceService {
         ));
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<CrawlCandidate> collectKakaoPlaces(KakaoCollectRequest request) {
         KakaoLocalClient.KakaoPlaceSearchResponse response = kakaoLocalClient.searchKeyword(new KakaoLocalClient.KakaoPlaceSearchRequest(
                 request.query(), valueOrDefault(request.categoryGroupCode(), "FD6"),
@@ -351,10 +358,12 @@ public class PlaceService {
                 request.page(), request.size(), request.sort()
         ));
 
-        List<PlaceEntity> places = duplicateCandidates();
-        return Optional.ofNullable(response.documents()).orElse(List.of()).stream()
-                .map(document -> saveKakaoCandidate(request.query(), document, places))
-                .toList();
+        return transactionTemplate.execute(status -> {
+            List<PlaceEntity> places = duplicateCandidates();
+            return Optional.ofNullable(response.documents()).orElse(List.of()).stream()
+                    .map(document -> saveKakaoCandidate(request.query(), document, places))
+                    .toList();
+        });
     }
 
     private CrawlCandidate saveKakaoCandidate(String keyword, KakaoLocalClient.KakaoPlaceDocument document, List<PlaceEntity> places) {
