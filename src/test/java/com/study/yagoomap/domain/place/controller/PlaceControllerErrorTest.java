@@ -1,11 +1,17 @@
 package com.study.yagoomap.domain.place.controller;
 
+import com.study.yagoomap.domain.place.dto.CrawlCandidateRequest;
+import com.study.yagoomap.domain.place.dto.ReportRequest;
+import com.study.yagoomap.domain.place.service.PlaceService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -24,6 +30,9 @@ class PlaceControllerErrorTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private PlaceService placeService;
+
     @Test
     void rejectsInjectedIncheonQueryParameter() throws Exception {
         mockMvc.perform(get("/api/busArrival").param("bstopId", "1&numOfRows=99999"))
@@ -37,6 +46,82 @@ class PlaceControllerErrorTest {
                 .andExpect(jsonPath("$.code").value("PLACE_404_001"))
                 .andExpect(jsonPath("$.message").value("장소를 찾을 수 없습니다."))
                 .andExpect(jsonPath("$.path").value("/api/places/99999"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"approve", "reject"})
+    void returnsConflictWhenReprocessingAReport(String action) throws Exception {
+        var report = placeService.createReport(new ReportRequest(
+                "제보 검수 " + action, "서울 중구 세종대로 1", 1L, "LG 트윈스", "", ""
+        ));
+        String path = "/api/admin/reports/" + report.id();
+        String coordinates = """
+                {"latitude":37.56,"longitude":126.97,"teamId":1}
+                """;
+        String reason = """
+                {"reason":"검수 반려"}
+                """;
+
+        postAdminJson(path + "/" + action, "approve".equals(action) ? coordinates : reason)
+                .andExpect(status().isOk());
+
+        postAdminJson(path + "/approve", coordinates)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REPORT_409_001"));
+        postAdminJson(path + "/reject", reason)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REPORT_409_001"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"approve", "reject"})
+    void returnsConflictWhenReprocessingACrawlCandidate(String action) throws Exception {
+        var candidate = placeService.createCrawlCandidate(new CrawlCandidateRequest(
+                "제보 검수", "수집 후보 검수 " + action, "대전 중구 중앙로 1", "", "https://map.naver.com/"
+        ));
+        String path = "/api/admin/crawl-candidates/" + candidate.id();
+        String approval = """
+                {"latitude":36.32,"longitude":127.42,"teamId":2,"team":"한화 이글스"}
+                """;
+        String reason = """
+                {"reason":"검수 반려"}
+                """;
+
+        postAdminJson(path + "/" + action, "approve".equals(action) ? approval : reason)
+                .andExpect(status().isOk());
+
+        postAdminJson(path + "/approve", approval)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CRAWL_409_002"));
+        postAdminJson(path + "/reject", reason)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CRAWL_409_002"));
+    }
+
+    @Test
+    void duplicateCrawlCandidatesCanBeRejectedAndCannotBeApproved() throws Exception {
+        var candidate = placeService.createCrawlCandidate(new CrawlCandidateRequest(
+                "중복 검수", "잠실 야구포차", "서울 송파구 올림픽로 25", "", "https://map.naver.com/"
+        ));
+        String path = "/api/admin/crawl-candidates/" + candidate.id();
+
+        postAdminJson(path + "/approve", """
+                {"latitude":0,"longitude":0,"teamId":0}
+                """)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CRAWL_409_001"));
+        postAdminJson(path + "/reject", """
+                {"reason":"중복 장소"}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+    }
+
+    private ResultActions postAdminJson(String path, String body) throws Exception {
+        return mockMvc.perform(post(path)
+                .with(httpBasic("admin", "test-password"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
     }
 
     @Test

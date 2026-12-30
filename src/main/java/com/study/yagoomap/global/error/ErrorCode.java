@@ -15,11 +15,13 @@ public enum ErrorCode {
     PLACE_DUPLICATED(HttpStatus.CONFLICT, "PLACE_409_001", "이미 등록된 장소입니다."),
 
     REPORT_NOT_FOUND(HttpStatus.NOT_FOUND, "REPORT_404_001", "제보를 찾을 수 없습니다."),
+    REPORT_ALREADY_PROCESSED(HttpStatus.CONFLICT, "REPORT_409_001", "이미 처리된 제보입니다."),
 
     REVIEW_NOT_FOUND(HttpStatus.NOT_FOUND, "REVIEW_404_001", "리뷰를 찾을 수 없습니다."),
 
     CRAWL_CANDIDATE_NOT_FOUND(HttpStatus.NOT_FOUND, "CRAWL_404_001", "검수 후보를 찾을 수 없습니다."),
     CRAWL_CANDIDATE_DUPLICATED(HttpStatus.CONFLICT, "CRAWL_409_001", "기존 장소와 중복된 검수 후보입니다."),
+    CRAWL_CANDIDATE_ALREADY_PROCESSED(HttpStatus.CONFLICT, "CRAWL_409_002", "이미 처리된 검수 후보입니다."),
 
     KAKAO_API_KEY_MISSING(HttpStatus.INTERNAL_SERVER_ERROR, "KAKAO_500_001", "카카오 REST API 키가 설정되지 않았습니다."),
     KAKAO_API_REQUEST_FAILED(HttpStatus.BAD_GATEWAY, "KAKAO_502_001", "카카오 API 호출에 실패했습니다."),

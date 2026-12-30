@@ -187,7 +187,7 @@ public class PlaceService {
     }
 
     public Place approveReport(long reportId, ApproveReportRequest request) {
-        ReportEntity report = findReportEntity(reportId);
+        ReportEntity report = findPendingReportForUpdate(reportId);
         report.setStatus(APPROVED);
         report.setRejectReason(null);
 
@@ -211,7 +211,7 @@ public class PlaceService {
     }
 
     public Report rejectReport(long reportId, RejectReportRequest request) {
-        ReportEntity report = findReportEntity(reportId);
+        ReportEntity report = findPendingReportForUpdate(reportId);
         report.setStatus(REJECTED);
         report.setRejectReason(request.reason());
         return toReport(report);
@@ -302,7 +302,7 @@ public class PlaceService {
     }
 
     public Place approveCrawlCandidate(long candidateId, ApproveCrawlCandidateRequest request) {
-        CrawlCandidateEntity candidate = findCrawlCandidateEntity(candidateId);
+        CrawlCandidateEntity candidate = findUnprocessedCrawlCandidateForUpdate(candidateId);
         if (DUPLICATE.equals(candidate.getStatus())) {
             throw new ApiException(ErrorCode.CRAWL_CANDIDATE_DUPLICATED, valueOrDefault(candidate.getDuplicateReason(), ErrorCode.CRAWL_CANDIDATE_DUPLICATED.message()));
         }
@@ -329,7 +329,7 @@ public class PlaceService {
     }
 
     public CrawlCandidate rejectCrawlCandidate(long candidateId, RejectReportRequest request) {
-        CrawlCandidateEntity candidate = findCrawlCandidateEntity(candidateId);
+        CrawlCandidateEntity candidate = findUnprocessedCrawlCandidateForUpdate(candidateId);
         candidate.setStatus(REJECTED);
         candidate.setDuplicateReason(request.reason());
         return toCrawlCandidate(candidate);
@@ -503,9 +503,22 @@ public class PlaceService {
                 .orElseThrow(() -> new ApiException(ErrorCode.REPORT_NOT_FOUND));
     }
 
-    private CrawlCandidateEntity findCrawlCandidateEntity(long candidateId) {
-        return crawlCandidateRepository.findById(candidateId)
+    private ReportEntity findPendingReportForUpdate(long reportId) {
+        ReportEntity report = reportRepository.findLockedById(reportId)
+                .orElseThrow(() -> new ApiException(ErrorCode.REPORT_NOT_FOUND));
+        if (!PENDING.equals(report.getStatus())) {
+            throw new ApiException(ErrorCode.REPORT_ALREADY_PROCESSED);
+        }
+        return report;
+    }
+
+    private CrawlCandidateEntity findUnprocessedCrawlCandidateForUpdate(long candidateId) {
+        CrawlCandidateEntity candidate = crawlCandidateRepository.findLockedById(candidateId)
                 .orElseThrow(() -> new ApiException(ErrorCode.CRAWL_CANDIDATE_NOT_FOUND));
+        if (APPROVED.equals(candidate.getStatus()) || REJECTED.equals(candidate.getStatus())) {
+            throw new ApiException(ErrorCode.CRAWL_CANDIDATE_ALREADY_PROCESSED);
+        }
+        return candidate;
     }
 
     private ReportEntity report(String placeName, String address, long teamId, String team, String content, String referenceLink) {
